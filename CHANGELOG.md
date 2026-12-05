@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: abilities now use the plugin's own namespace, `ms-wp-abilities/` (for example `ms-wp-abilities/create-post`), so approval prompts show the plugin's name instead of a person's. The old `miriamschwab/` names still work as aliases, with the same schemas, permission checks, `rest-write` block list and audit logging, so existing clients and instructions keep working. The aliases stay for the rest of 1.x and will be removed in 2.0. The catalog in the MCP server's instructions lists only the new names. Thanks to @marcop135 for the report (#1) and the change (#4).
+
 ## 1.14.0 — 2026-11-21
 
 - Added: on WordPress 7.2+, every ability declares its policy-table capability as `required_capabilities`, through a `wp_register_ability_args` filter, so new abilities get it automatically. Core checks it before the `permission_callback`, returns it from `WP_Ability::get_required_capabilities()`, and honours it in `has_required_capabilities` discovery. It is the same capability the capability floor already requires on every call, so no ability is hidden from a user who could run it. Detected with `method_exists( 'WP_Ability', 'get_required_capabilities' )`; before 7.2 the key is not added, because WordPress raises `_doing_it_wrong()` for unknown registration keys. Every `permission_callback` and the floor stay, since they are the only checks before 7.2.
