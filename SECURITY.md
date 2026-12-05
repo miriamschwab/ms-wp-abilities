@@ -2,12 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Report it privately
-through GitHub instead: **Security > Advisories > Report a vulnerability** on
-this repository.
+Please do not open a public issue for a security problem. Report it privately through GitHub instead: **Security > Advisories > Report a vulnerability** on this repository.
 
-Include the plugin version, the ability or file affected, steps to reproduce,
-and what an attacker could do with it.
+Include the plugin version, the ability or file affected, steps to reproduce, and what an attacker could do with it.
 
 ## Supported versions
 
