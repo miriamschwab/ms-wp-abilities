@@ -32,10 +32,18 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Used to scope the registration filters so they never touch `core/*` abilities
  * or another plugin's — their exposure and permissions are not ours to override.
  */
-const MSWPA_ABILITY_PREFIX = 'ms-wp-abilities/';
+const MSWPA_ABILITY_PREFIX        = 'ms-wp-abilities/';
 const MSWPA_LEGACY_ABILITY_PREFIX = 'miriamschwab/';
 
-/** Normalize compatibility names before applying the central policy. */
+/**
+ * Map a legacy `miriamschwab/` alias to its canonical `ms-wp-abilities/` name.
+ *
+ * Every policy lookup goes through this, so an alias gets exactly the canonical
+ * ability's capability, write flag and REST exposure. Other names pass through.
+ *
+ * @param string $ability_name Ability name, canonical or legacy.
+ * @return string The canonical name.
+ */
 function mswpa_canonical_ability_name( string $ability_name ): string {
 	if ( 0 === strpos( $ability_name, MSWPA_LEGACY_ABILITY_PREFIX ) ) {
 		return MSWPA_ABILITY_PREFIX . substr( $ability_name, strlen( MSWPA_LEGACY_ABILITY_PREFIX ) );
@@ -202,7 +210,7 @@ function mswpa_is_own_ability( string $ability_name ): bool {
  */
 function mswpa_is_write_ability( string $ability_name ): bool {
 	$ability_name = mswpa_canonical_ability_name( $ability_name );
-	$policy = mswpa_ability_policy();
+	$policy       = mswpa_ability_policy();
 	return isset( $policy[ $ability_name ] ) && true === $policy[ $ability_name ]['write'];
 }
 
@@ -214,7 +222,7 @@ function mswpa_is_write_ability( string $ability_name ): bool {
  */
 function mswpa_required_capability_for( string $ability_name ) {
 	$ability_name = mswpa_canonical_ability_name( $ability_name );
-	$policy = mswpa_ability_policy();
+	$policy       = mswpa_ability_policy();
 	return $policy[ $ability_name ]['cap'] ?? null;
 }
 

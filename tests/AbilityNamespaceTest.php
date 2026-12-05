@@ -19,6 +19,13 @@ class AbilityNamespaceTest extends TestCase {
 		mswpa_register_abilities();
 	}
 
+	/**
+	 * An ability instance for the floor's fourth argument, which it ignores.
+	 */
+	private function ability(): WP_Ability {
+		return ( new ReflectionClass( WP_Ability::class ) )->newInstanceWithoutConstructor();
+	}
+
 	public function testEveryCanonicalAbilityHasAnEquivalentCallableLegacyAlias(): void {
 		$registered = $GLOBALS['mswpa_namespace_test']['abilities'];
 		$this->assertCount( count( mswpa_ability_policy() ) * 2, $registered );
@@ -37,9 +44,9 @@ class AbilityNamespaceTest extends TestCase {
 
 	public function testBothNamespacesRetainCapabilityFloorAndRestRestrictions(): void {
 		foreach ( array( 'ms-wp-abilities/create-post', 'miriamschwab/create-post' ) as $name ) {
-			$this->assertFalse( mswpa_enforce_capability_floor( true, $name, array(), null ) );
+			$this->assertFalse( mswpa_enforce_capability_floor( true, $name, array(), $this->ability() ) );
 			$GLOBALS['mswpa_namespace_test']['caps']['edit_posts'] = true;
-			$this->assertTrue( mswpa_enforce_capability_floor( true, $name, array(), null ) );
+			$this->assertTrue( mswpa_enforce_capability_floor( true, $name, array(), $this->ability() ) );
 			$GLOBALS['mswpa_namespace_test']['caps'] = array();
 			$this->assertFalse( mswpa_force_no_rest_exposure( array( 'meta' => array( 'public' => true ) ), $name )['meta']['show_in_rest'] );
 		}
@@ -47,7 +54,7 @@ class AbilityNamespaceTest extends TestCase {
 
 	public function testUnclassifiedNamesFailClosedInEitherNamespace(): void {
 		foreach ( array( 'ms-wp-abilities/unknown', 'miriamschwab/unknown' ) as $name ) {
-			$this->assertFalse( mswpa_enforce_capability_floor( true, $name, array(), null ) );
+			$this->assertFalse( mswpa_enforce_capability_floor( true, $name, array(), $this->ability() ) );
 		}
 	}
 

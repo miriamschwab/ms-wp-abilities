@@ -174,13 +174,16 @@ function mswpa_build_ability_catalog( array $rows ): string {
 		}
 	}
 	// Recommend canonical names once while keeping aliases callable through MCP.
-	$rows = array_filter( $rows, static function ( $row ) use ( $names ): bool {
-		if ( ! is_array( $row ) || ! isset( $row['name'] ) || ! is_string( $row['name'] ) ) {
-			return true;
+	$rows = array_filter(
+		$rows,
+		static function ( $row ) use ( $names ): bool {
+			if ( ! is_array( $row ) || ! isset( $row['name'] ) || ! is_string( $row['name'] ) ) {
+				return true;
+			}
+			$canonical = mswpa_canonical_ability_name( $row['name'] );
+			return $canonical === $row['name'] || ! isset( $names[ $canonical ] );
 		}
-		$canonical = mswpa_canonical_ability_name( $row['name'] );
-		return $canonical === $row['name'] || ! isset( $names[ $canonical ] );
-	} );
+	);
 	if ( empty( $rows ) ) {
 		return '';
 	}

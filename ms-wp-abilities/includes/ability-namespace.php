@@ -21,12 +21,15 @@ function mswpa_ability_registrations( string $name, array $args ): array {
 	if ( ! mswpa_is_own_ability( $canonical ) ) {
 		return array( $name => $args );
 	}
-	$legacy = MSWPA_LEGACY_ABILITY_PREFIX . substr( $canonical, strlen( MSWPA_ABILITY_PREFIX ) );
-	$alias  = $args;
+	$legacy               = MSWPA_LEGACY_ABILITY_PREFIX . substr( $canonical, strlen( MSWPA_ABILITY_PREFIX ) );
+	$alias                = $args;
 	$alias['description'] = sprintf(
 		/* translators: %s: Canonical ability name. */
 		__( 'Compatibility alias for %s. Prefer the canonical name for new calls. ', 'ms-wp-abilities' ),
 		$canonical
 	) . ( $args['description'] ?? '' );
-	return array( $canonical => $args, $legacy => $alias );
+	return array(
+		$canonical => $args,
+		$legacy    => $alias,
+	);
 }
