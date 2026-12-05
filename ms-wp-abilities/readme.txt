@@ -2,9 +2,9 @@
 Contributors: miriamschwab
 Tags: ai, mcp, abilities, rest-api, agents
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.14.0
+Stable tag: 1.15.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,11 +12,11 @@ Registers WordPress abilities for MCP Adapter access, enabling AI agents to mana
 
 == Description ==
 
-MS WordPress Abilities registers a comprehensive set of WordPress abilities using the WordPress 6.9 Abilities API. These abilities are exposed via the MCP Adapter plugin, allowing AI agents (such as Claude in Angie) to interact with this site's content and configuration through a structured, permission-checked interface.
+MS WordPress Abilities registers a comprehensive set of WordPress abilities using the WordPress 6.9 Abilities API. These abilities are exposed via the MCP Adapter plugin, allowing AI agents (Claude Desktop, Claude Code, or any other MCP client) to interact with this site's content and configuration through a structured, permission-checked interface.
 
 **Abilities included**
 
-28 custom abilities, plus 3 WordPress core abilities exposed for MCP access (`get-site-info`, `get-user-info`, `get-environment-info`).
+28 custom abilities, plus 3 WordPress core abilities exposed for MCP access (`get-site-info`, `get-user-info`, `get-environment-info`). Since 1.15.0 the custom abilities are named `ms-wp-abilities/...`; the older `miriamschwab/...` names still work until 2.0.
 
 Posts and pages:
 
@@ -95,7 +95,7 @@ WordPress 6.9 or higher. This plugin uses the `wp_register_ability()` API introd
 
 = What capabilities do the abilities require? =
 
-Each ability checks the appropriate WordPress capability: `edit_posts` for post reads and writes (plus the post type's `edit_others_posts` when create-post credits someone else), `delete_posts` for trashing, `upload_files` for media, `manage_categories` for taxonomy, `list_users` for user listing, `manage_options` for site settings, `activate_plugins` / `install_plugins` / `update_plugins` for plugin management, and `switch_themes` / `update_themes` for theme management. On WordPress 7.2 and later, each ability also declares that capability to WordPress, so WordPress checks it first and can list only the abilities the connected user is allowed to use.
+Each ability checks the appropriate WordPress capability: `edit_posts` for post reads and writes (plus the post type's `edit_others_posts` when create-post credits someone else), `delete_posts` for trashing, `upload_files` for media, `manage_categories` for taxonomy, `list_users` for user listing, `manage_options` for site settings, `activate_plugins` / `install_plugins` / `update_plugins` for plugin management, and `switch_themes` / `update_themes` for theme management, and `edit_css` for Additional CSS. On WordPress 7.2 and later, each ability also declares that capability to WordPress, so WordPress checks it first and can list only the abilities the connected user is allowed to use.
 
 = Does the plugin store any data? =
 
@@ -103,9 +103,14 @@ Yes, three things. When a post update is staged via preview-post-update, the pen
 
 = Which ability namespace should clients use? =
 
-Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; new client approval rules should match `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
+Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; the aliases will be removed in 2.0, so new clients and approval rules should use `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
 
 == Changelog ==
+
+= 1.15.0 - 2026-12-06 =
+* Changed: abilities now use the plugin's own namespace, `ms-wp-abilities/` (for example `ms-wp-abilities/create-post`), so approval prompts show the plugin's name instead of a person's. The old `miriamschwab/` names still work, with the same permission checks and safeguards, so existing setups keep working. They stay for the rest of 1.x and will be removed in 2.0.
+* Added: `get-custom-css` and `update-custom-css`, to read and replace the active theme's Additional CSS. The update needs the `edit_css` capability, refuses HTML tags and comments (a `<` before a number or a space is fine, so media queries like `(width<600px)` work), and refuses to run if the active theme changed since the read.
+* Tested with WordPress 7.2.
 
 = 1.14.0 - 2026-11-21 =
 * Added: on WordPress 7.2 and later, every ability tells WordPress which capability it needs, so WordPress checks it before running the ability and agents can be shown only the abilities the connected user is allowed to use. Each ability's own permission check stays in place, so nothing changes on earlier versions.

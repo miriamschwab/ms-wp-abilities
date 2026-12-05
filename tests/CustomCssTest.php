@@ -107,7 +107,21 @@ class CustomCssTest extends TestCase {
 	public static function markup(): array {
 		return array_map(
 			static fn( $css ) => array( $css ),
-			array( '<style>body {}</style>', '</STYLE><script>alert(1)</script>', 'body {}</sty', 'body {}<', 'body {}</' )
+			array( '<style>body {}</style>', '</STYLE><script>alert(1)</script>', 'body {}</sty', 'body {}<', 'body {}</', 'a { content: "<b>"; }', 'body {}<!-- note -->', 'body {}<Script>' )
+		);
+	}
+
+	#[DataProvider( 'lessThanInCss' )]
+	public function testLessThanBeforeADigitOrSpaceIsAllowed( string $css ): void {
+		$result = $this->update( array( 'stylesheet' => 'child-theme', 'css' => $css ) );
+		$this->assertIsArray( $result );
+		$this->assertSame( $css, $result['css'] );
+	}
+
+	public static function lessThanInCss(): array {
+		return array_map(
+			static fn( $css ) => array( $css ),
+			array( '@media (width<600px) { a { color: red; } }', '@media (400px <= width < 600px) { a {} }', '@container (width<40em) { a {} }' )
 		);
 	}
 

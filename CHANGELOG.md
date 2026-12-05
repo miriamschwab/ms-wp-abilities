@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.15.0 — 2026-12-06
 
 - Changed: abilities now use the plugin's own namespace, `ms-wp-abilities/` (for example `ms-wp-abilities/create-post`), so approval prompts show the plugin's name instead of a person's. The old `miriamschwab/` names still work as aliases, with the same schemas, permission checks, `rest-write` block list and audit logging, so existing clients and instructions keep working. The aliases stay for the rest of 1.x and will be removed in 2.0. The catalog in the MCP server's instructions lists only the new names. Thanks to @marcop135 for the report (#1) and the change (#4).
-- Added: `get-custom-css` and `update-custom-css`, to read and replace the active theme's Additional CSS. Until now no ability could change it: it isn't in the REST API on classic themes, so even `rest-write` couldn't reach it. The update saves through WordPress's own function, checks the `edit_css` capability, refuses markup the way the Customizer does, and refuses to run if the active theme changed since the read. The audit trail records which theme was changed, never the CSS. Thanks to @marcop135 (#3).
+- Added: `get-custom-css` and `update-custom-css`, to read and replace the active theme's Additional CSS. Until now no ability could change it: it isn't in the REST API on classic themes, so even `rest-write` couldn't reach it. The update saves through WordPress's own function, checks the `edit_css` capability, refuses HTML tags and comments (a `<` before a number or a space is fine, so media queries like `(width<600px)` work), and refuses to run if the active theme changed since the read. The audit trail records which theme was changed, never the CSS. Thanks to @marcop135 (#3).
+- Added: a security policy, `SECURITY.md`, with private vulnerability reporting through GitHub. Thanks to @marcop135 (#2).
+- Tested with WordPress 7.2.
 
 ## 1.14.0 — 2026-11-21
 

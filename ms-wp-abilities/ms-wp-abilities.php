@@ -3,7 +3,7 @@
  * Plugin Name:       MS WordPress Abilities
  * Plugin URI:        https://miriamschwab.me/plugins/ms-wp-abilities
  * Description:       Registers WordPress core and custom abilities for MCP Adapter access, enabling AI agents to interact with this WordPress site.
- * Version:           1.14.0
+ * Version:           1.15.0
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MSWPA_VERSION', '1.14.0' );
+define( 'MSWPA_VERSION', '1.15.0' );
 define( 'MSWPA_PREVIEW_EXPIRY_SECS', 600 );
 define( 'MSWPA_ABILITIES_SNAPSHOT_OPTION', 'mswpa_abilities_snapshot' );
 define( 'MSWPA_AUDIT_LOG_OPTION', 'mswpa_write_log' );
@@ -1453,8 +1453,12 @@ function mswpa_register_abilities() {
 				if ( $stylesheet !== $input['stylesheet'] ) {
 					return new WP_Error( 'stylesheet_mismatch', __( 'The active theme does not match the requested stylesheet. Read get-custom-css again before updating.', 'ms-wp-abilities' ) );
 				}
-				// Reject markup, including truncated closing tags that could escape a style element.
-				if ( preg_match( '#</?\w+|</?$#', $input['css'] ) ) {
+				// Reject anything that starts like markup: a "<" followed by a letter (a tag),
+				// "/" (a closing tag, including a truncated "</sty") or "!" (an HTML comment),
+				// and a trailing "<". A "<" before a digit or a space is allowed, so CSS range
+				// media queries such as (width<600px) work. Stricter than WordPress 7.1's
+				// Customizer, which only refuses "</style" (decisions-log Decision 30).
+				if ( preg_match( '#<[a-z/!]|<$#i', $input['css'] ) ) {
 					return new WP_Error( 'illegal_markup', __( 'HTML is not allowed in Additional CSS.', 'ms-wp-abilities' ) );
 				}
 				$post = wp_update_custom_css_post( $input['css'], array( 'stylesheet' => $stylesheet ) );
