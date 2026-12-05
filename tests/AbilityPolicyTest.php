@@ -122,6 +122,7 @@ class AbilityPolicyTest extends TestCase {
 	 */
 	public function testKnownWriteAbilitiesAreFlagged(): void {
 		$writes = array(
+			'ms-wp-abilities/update-custom-css',
 			'ms-wp-abilities/create-post',
 			'ms-wp-abilities/patch-post-content',
 			'ms-wp-abilities/apply-post-update',
@@ -149,6 +150,7 @@ class AbilityPolicyTest extends TestCase {
 	 */
 	public function testReadAbilitiesAreNotFlaggedAsWrites(): void {
 		$reads = array(
+			'ms-wp-abilities/get-custom-css',
 			'ms-wp-abilities/get-posts',
 			'ms-wp-abilities/get-pages',
 			'ms-wp-abilities/preview-post-update',

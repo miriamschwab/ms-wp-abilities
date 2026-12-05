@@ -134,6 +134,14 @@ function mswpa_ability_policy(): array {
 		),
 
 		// Site.
+		'ms-wp-abilities/get-custom-css'        => array(
+			'cap'   => 'edit_css',
+			'write' => false,
+		),
+		'ms-wp-abilities/update-custom-css'     => array(
+			'cap'   => 'edit_css',
+			'write' => true,
+		),
 		'ms-wp-abilities/get-users'             => array(
 			'cap'   => 'list_users',
 			'write' => false,
