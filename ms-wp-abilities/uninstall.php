@@ -11,6 +11,8 @@
  *   mswpa_abilities_snapshot        — last-seen ability list, for the "what's new since
  *                                     your last visit" notice on the WP Abilities page
  *   mswpa_write_log                 — audit trail of write-ability invocations
+ *   mswpa_default_author            — the default-author setting
+ *   _transient(_timeout)_mswpa_upload_* — unused one-time upload tokens
  *
  * @package MS_WP_Abilities
  */
@@ -31,3 +33,13 @@ $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, Word
 
 delete_option( 'mswpa_abilities_snapshot' );
 delete_option( 'mswpa_write_log' );
+delete_option( 'mswpa_default_author' );
+
+// Unused one-time upload tokens (transient names end in a token hash).
+$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall context, no alternative.
+	$wpdb->prepare(
+		"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+		$wpdb->esc_like( '_transient_mswpa_upload_' ) . '%',
+		$wpdb->esc_like( '_transient_timeout_mswpa_upload_' ) . '%'
+	)
+);

@@ -132,6 +132,10 @@ function mswpa_ability_policy(): array {
 			'cap'   => 'upload_files',
 			'write' => true,
 		),
+		'ms-wp-abilities/request-media-upload'  => array(
+			'cap'   => 'upload_files',
+			'write' => true,
+		),
 
 		// Site.
 		'ms-wp-abilities/get-custom-css'        => array(

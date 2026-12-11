@@ -75,6 +75,7 @@ function mswpa_audit_loggable_keys(): array {
 		'author',      // create-post — a user ID or login, so who a post was credited to is on record.
 		'activate',    // install-plugin.
 		'stylesheet',  // update-custom-css.
+		'count',       // request-media-upload.
 	);
 }
 

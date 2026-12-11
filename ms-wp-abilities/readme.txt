@@ -4,7 +4,7 @@ Tags: ai, mcp, abilities, rest-api, agents
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.15.0
+Stable tag: 1.16.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,7 +16,7 @@ MS WordPress Abilities registers a comprehensive set of WordPress abilities usin
 
 **Abilities included**
 
-28 custom abilities, plus 3 WordPress core abilities exposed for MCP access (`get-site-info`, `get-user-info`, `get-environment-info`). Since 1.15.0 the custom abilities are named `ms-wp-abilities/...`; the older `miriamschwab/...` names still work until 2.0.
+29 custom abilities, plus 3 WordPress core abilities exposed for MCP access (`get-site-info`, `get-user-info`, `get-environment-info`). Since 1.15.0 the custom abilities are named `ms-wp-abilities/...`; the older `miriamschwab/...` names still work until 2.0.
 
 Posts and pages:
 
@@ -37,6 +37,7 @@ Media:
 
 * `get-media` — list media items
 * `update-media-meta` — update alt text, title, caption, or description
+* `request-media-upload` — issue one-time links (valid 10 minutes, up to 10 per call) for uploading local images to the media library with a plain HTTP POST, so the file never passes through the agent's context. JPEG, PNG, GIF, WebP and AVIF only, up to 10 MB each (or the site's own limit if lower); the type is checked from the file's bytes, not its name
 
 Users:
 
@@ -70,6 +71,8 @@ REST bridge:
 
 **Tools > WP Abilities** lists every ability registered on the site — from this plugin or any other — with filters for category, namespace, and free-text search, a per-ability MCP-public flag, and an expandable input schema. It also flags what's new or no longer registered since your last visit to the page, so you can spot abilities added by a plugin update without hunting through changelogs.
 
+The same page has a **Default author** setting. Pick the account your AI tools connect as, and the person its content should be credited to. Posts, pages, custom post types and uploads that account creates are then authored by that person, unless the call names an author itself. Only new items are affected, and only if the chosen person is allowed to author that post type.
+
 **Safety**
 
 Post content updates use a two-step preview/confirm model: changes are staged by `preview-post-update` and committed by `apply-post-update`. The agent is expected to state the exact proposed change in plain language and wait for explicit user approval before calling apply — this is a conversational policy the agent follows, not a timed delay enforced by the code.
@@ -99,13 +102,17 @@ Each ability checks the appropriate WordPress capability: `edit_posts` for post 
 
 = Does the plugin store any data? =
 
-Yes, three things. When a post update is staged via preview-post-update, the pending update is stored temporarily in user meta under `_mswpa_pending_update_{post_id}`; it expires after 10 minutes and is consumed on apply. The WP Abilities admin page (Tools > WP Abilities) also stores a snapshot of the currently-registered ability list in a site option, `mswpa_abilities_snapshot`, so it can flag what's new or no longer registered since your last visit to that page. On WordPress 7.1 and later, that page also keeps an audit trail of the last 100 invocations of an ability that changes content or configuration, in a site option, `mswpa_write_log`. The trail records the ability name, the user, the time, and the input field names; values are recorded only for identifying fields such as a post ID or a REST route, so post content, REST bodies and meta values are never stored. All three are removed on uninstall.
+Yes, five things. When a post update is staged via preview-post-update, the pending update is stored temporarily in user meta under `_mswpa_pending_update_{post_id}`; it expires after 10 minutes and is consumed on apply. The WP Abilities admin page (Tools > WP Abilities) also stores a snapshot of the currently-registered ability list in a site option, `mswpa_abilities_snapshot`, so it can flag what's new or no longer registered since your last visit to that page. On WordPress 7.1 and later, that page also keeps an audit trail of the last 100 invocations of an ability that changes content or configuration, in a site option, `mswpa_write_log`. The trail records the ability name, the user, the time, and the input field names; values are recorded only for identifying fields such as a post ID or a REST route, so post content, REST bodies and meta values are never stored. The default author setting is stored in a site option, `mswpa_default_author`. Upload links issued by request-media-upload are stored as transients named `mswpa_upload_` plus a hash of the token (never the token itself), for at most 10 minutes; each is deleted when it is used. All five are removed on uninstall.
 
 = Which ability namespace should clients use? =
 
 Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; the aliases will be removed in 2.0, so new clients and approval rules should use `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
 
 == Changelog ==
+
+= 1.16.0 - 2026-12-11 =
+* Added: a default author setting, on Tools > WP Abilities. Choose the account your AI agent connects as and the person to credit. Every new post, page, custom post type item and upload that account creates is credited to that person, whichever tool or route created it: an ability, the REST API, another plugin. Existing content is never changed, so no modified dates move, and revisions keep the agent account so the record of who changed what stays accurate. If the agent names another author explicitly (create-post's `author`), that choice stands. Off until you set it.
+* Added: `request-media-upload`, for uploading image files from the agent's own machine. It issues one-time links: each works once, is tied to the user who asked for it, and expires after 10 minutes. The agent sends the file to the link from a shell, so the image never passes through the conversation. JPEG, PNG, GIF, WebP and AVIF, up to 10 MB or the site's own limit if lower. The type is checked from the file's bytes, not its name. Title and alt text can be sent with the file. Each upload is recorded in the audit trail. Needs a client that can run commands, such as Claude Code.
 
 = 1.15.0 - 2026-12-06 =
 * Changed: abilities now use the plugin's own namespace, `ms-wp-abilities/` (for example `ms-wp-abilities/create-post`), so approval prompts show the plugin's name instead of a person's. The old `miriamschwab/` names still work, with the same permission checks and safeguards, so existing setups keep working. They stay for the rest of 1.x and will be removed in 2.0.

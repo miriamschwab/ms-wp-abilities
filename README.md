@@ -8,7 +8,7 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 
 ## Abilities included
 
-31 abilities: 28 plugin abilities under `ms-wp-abilities/`, plus 3 WordPress core abilities (`get-site-info`, `get-user-info`, `get-environment-info`) explicitly opted into MCP visibility. Existing `miriamschwab/` names remain callable compatibility aliases with identical schemas and callbacks, for the rest of 1.x; they will be removed in 2.0. New integrations and approval rules should use `ms-wp-abilities/`; the server's generated catalog recommends those names without repeating aliases. Neither namespace identifies the acting user: operations still run as the authenticated WordPress account.
+32 abilities: 29 plugin abilities under `ms-wp-abilities/`, plus 3 WordPress core abilities (`get-site-info`, `get-user-info`, `get-environment-info`) explicitly opted into MCP visibility. Existing `miriamschwab/` names remain callable compatibility aliases with identical schemas and callbacks, for the rest of 1.x; they will be removed in 2.0. New integrations and approval rules should use `ms-wp-abilities/`; the server's generated catalog recommends those names without repeating aliases. Neither namespace identifies the acting user: operations still run as the authenticated WordPress account.
 
 **Posts and pages**
 - `get-posts` / `get-pages` — retrieve with filtering by status, post type, category, tag, or search
@@ -26,6 +26,7 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 **Media**
 - `get-media` — list media items
 - `update-media-meta` — update alt text, title, caption, or description
+- `request-media-upload` — issue one-time links (valid 10 minutes, up to 10 per call) for uploading local images to the media library with a plain HTTP POST, so the file never passes through the agent's context. JPEG, PNG, GIF, WebP and AVIF only, up to 10 MB each (or the site's own limit if lower); the type is checked from the file's bytes, not its name
 
 **Users**
 - `get-users` — list users with role filtering
@@ -53,6 +54,8 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 
 **Tools > WP Abilities** lists every ability registered on the site — from this plugin or any other — with filters for category, namespace, and free-text search, a per-ability MCP-public flag, and an expandable input schema. It also flags what's new or no longer registered since your last visit to the page, so you can spot abilities a plugin update added without hunting through changelogs.
 
+The same page has a **Default author** setting. Pick the account your AI tools connect as, and the person its content should be credited to. Posts, pages, custom post types and uploads that account creates are then authored by that person, unless the call names an author itself. Only new items are affected, and only if the chosen person is allowed to author that post type.
+
 ## Security
 
 This plugin grants real, broad control over the WordPress site to whatever MCP client connects to it — it can create and publish content, install and activate plugins, update themes, and issue arbitrary REST API writes. Before installing:
@@ -61,6 +64,7 @@ This plugin grants real, broad control over the WordPress site to whatever MCP c
 - **Use an application password scoped to a real Administrator account**, not a shared or over-privileged one, and treat it like any other credential.
 - **Every ability checks one WordPress capability**, and a second check re-applies it from a central table, so an ability whose own check is wrong still can't run. On WordPress 7.2+ that capability is also declared to WordPress as `required_capabilities`. Per-item checks, such as permission to edit a specific post, run inside each ability.
 - **Review the `rest-write` hard-block list** in the source (`mswpa_rest_write_blocked_reason()`) before relying on it as a safety net — it blocks a short list of especially destructive routes (user writes, force-deleting plugins, site settings writes, permanent deletes), not everything that could go wrong.
+- **Upload links are single-use and short-lived.** Only a hash of each token is stored, it expires after 10 minutes, it is deleted on first use, and the upload runs as the user who requested the link with the `upload_files` check applied again.
 - Post content updates use a two-step preview/confirm model (`preview-post-update` → `apply-post-update`); the REST bridge follows the same pattern for writes. Both rely on the calling agent stating the proposed change and waiting for the human's explicit approval — this is a conversational policy the agent is instructed to follow, not a mechanism enforced by the code itself.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a public issue.

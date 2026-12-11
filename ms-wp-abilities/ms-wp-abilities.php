@@ -3,7 +3,7 @@
  * Plugin Name:       MS WordPress Abilities
  * Plugin URI:        https://miriamschwab.me/plugins/ms-wp-abilities
  * Description:       Registers WordPress core and custom abilities for MCP Adapter access, enabling AI agents to interact with this WordPress site.
- * Version:           1.15.0
+ * Version:           1.16.0
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MSWPA_VERSION', '1.15.0' );
+define( 'MSWPA_VERSION', '1.16.0' );
 define( 'MSWPA_PREVIEW_EXPIRY_SECS', 600 );
 define( 'MSWPA_ABILITIES_SNAPSHOT_OPTION', 'mswpa_abilities_snapshot' );
 define( 'MSWPA_AUDIT_LOG_OPTION', 'mswpa_write_log' );
@@ -36,6 +36,8 @@ require_once plugin_dir_path( __FILE__ ) . 'includes/ability-fields.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/ability-audit-log.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/ability-catalog.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/post-author.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/default-author.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/media-upload.php';
 
 add_action( 'init', 'mswpa_load_textdomain' );
 /**
@@ -1337,6 +1339,82 @@ function mswpa_register_abilities() {
 		)
 	);
 
+	mswpa_register_ability(
+		'ms-wp-abilities/request-media-upload',
+		array(
+			'label'               => __( 'Request Media Upload', 'ms-wp-abilities' ),
+			'description'         => __( 'Get one-time links for uploading image files from your own machine to the media library (JPEG, PNG, GIF, WebP, AVIF; up to 10 MB each). Use it when the user wants to upload a local file. Confirm the files with the user first. Each link works once and expires after 10 minutes. Send each file with the returned command from a shell: the raw file as the request body, the token in its header, the file name and alt text percent-encoded in theirs. Never base64-encode the file or put it in an ability call. The response to each upload has the new attachment ID; use update-media-meta to change its title, caption or alt text afterwards.', 'ms-wp-abilities' ),
+			'category'            => 'miriamschwab',
+			'input_schema'        => array(
+				'type'       => 'object',
+				'properties' => array(
+					'count' => array(
+						'type'        => 'integer',
+						'default'     => 1,
+						'minimum'     => 1,
+						'maximum'     => MSWPA_UPLOAD_MAX_PER_REQUEST,
+						'description' => 'Number of files to upload. One single-use link is issued per file.',
+					),
+				),
+			),
+			'output_schema'       => array( 'type' => 'object' ),
+			'permission_callback' => fn() => current_user_can( 'upload_files' ),
+			'execute_callback'    => function ( $input = null ) {
+				$count = isset( $input['count'] ) ? (int) $input['count'] : 1;
+				if ( $count < 1 || $count > MSWPA_UPLOAD_MAX_PER_REQUEST ) {
+					return new WP_Error(
+						'invalid_count',
+						/* translators: %d: maximum number of uploads per request. */
+						sprintf( __( 'count must be between 1 and %d.', 'ms-wp-abilities' ), MSWPA_UPLOAD_MAX_PER_REQUEST )
+					);
+				}
+
+				$upload_url = rest_url( MSWPA_UPLOAD_REST_NAMESPACE . MSWPA_UPLOAD_REST_ROUTE );
+				$user_id    = get_current_user_id();
+				$expires    = time() + MSWPA_UPLOAD_TOKEN_TTL;
+				$uploads    = array();
+
+				for ( $i = 0; $i < $count; $i++ ) {
+					try {
+						$token = bin2hex( random_bytes( 32 ) );
+					} catch ( Exception $e ) {
+						return new WP_Error( 'token_failed', __( 'Could not generate a secure upload token on this server.', 'ms-wp-abilities' ) );
+					}
+
+					set_transient(
+						mswpa_upload_token_key( $token ),
+						array(
+							'user_id' => $user_id,
+							'expires' => $expires,
+						),
+						MSWPA_UPLOAD_TOKEN_TTL
+					);
+
+					$uploads[] = array(
+						'token'   => $token,
+						'command' => mswpa_upload_example_command( $upload_url, $token ),
+					);
+				}
+
+				return array(
+					'upload_url'    => $upload_url,
+					'method'        => 'POST',
+					'headers'       => array(
+						'token'    => MSWPA_UPLOAD_TOKEN_HEADER,
+						'filename' => MSWPA_UPLOAD_FILENAME_HEADER,
+						'title'    => MSWPA_UPLOAD_TITLE_HEADER,
+						'alt'      => MSWPA_UPLOAD_ALT_HEADER,
+					),
+					'expires_at'    => gmdate( 'c', $expires ),
+					'max_bytes'     => mswpa_upload_size_limit( (int) wp_max_upload_size() ),
+					'allowed_types' => array_values( mswpa_upload_allowed_mimes() ),
+					'uploads'       => $uploads,
+				);
+			},
+			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+		)
+	);
+
 	// =========================================================================
 	// USERS
 	// =========================================================================
@@ -2341,6 +2419,373 @@ function mswpa_catalog_server_description( $config ) {
 // Admin UI: browse and filter registered abilities.
 // -------------------------------------------------------------------------
 
+// -------------------------------------------------------------------------
+// Default author for content the agent account creates.
+// See includes/default-author.php.
+// -------------------------------------------------------------------------
+add_filter( 'wp_insert_post_data', 'mswpa_apply_default_author', 10, 4 );
+add_filter( 'wp_insert_attachment_data', 'mswpa_apply_default_author', 10, 4 );
+/**
+ * Credit new content created by the agent account to the chosen person.
+ *
+ * @param array $data                Slashed, sanitized post data about to be inserted.
+ * @param array $postarr             Raw post data passed to wp_insert_post().
+ * @param array $unsanitized_postarr Unsanitized post data.
+ * @param bool  $update              Whether this is an update of an existing row.
+ * @return array Post data, with post_author changed when the setting applies.
+ */
+function mswpa_apply_default_author( $data, $postarr = array(), $unsanitized_postarr = array(), $update = false ) {
+	unset( $postarr, $unsanitized_postarr );
+
+	if ( ! is_array( $data ) ) {
+		return $data;
+	}
+
+	$author = mswpa_default_author_for(
+		$data,
+		(bool) $update,
+		get_current_user_id(),
+		get_option( MSWPA_DEFAULT_AUTHOR_OPTION, array() ),
+		'mswpa_user_can_author'
+	);
+
+	if ( null !== $author ) {
+		$data['post_author'] = $author;
+	}
+
+	return $data;
+}
+
+/**
+ * Whether a user may be the author of a row of the given post type.
+ *
+ * @param int    $user_id   User to check.
+ * @param string $post_type Post type of the row.
+ * @return bool
+ */
+function mswpa_user_can_author( int $user_id, string $post_type ): bool {
+	if ( 'attachment' === $post_type ) {
+		return user_can( $user_id, 'upload_files' );
+	}
+
+	$type = get_post_type_object( $post_type );
+
+	return $type instanceof WP_Post_Type && user_can( $user_id, $type->cap->edit_posts );
+}
+
+add_action( 'admin_init', 'mswpa_register_settings' );
+/**
+ * Register the plugin's settings.
+ *
+ * @return void
+ */
+function mswpa_register_settings() {
+	register_setting(
+		'mswpa_settings',
+		MSWPA_DEFAULT_AUTHOR_OPTION,
+		array(
+			'type'              => 'array',
+			'sanitize_callback' => 'mswpa_sanitize_default_author_setting',
+			'default'           => array(
+				'from' => 0,
+				'to'   => 0,
+			),
+			'show_in_rest'      => false,
+		)
+	);
+}
+
+/**
+ * Sanitize the default-author setting on save.
+ *
+ * Both users must exist and be different, or the setting is stored as off.
+ *
+ * @param mixed $value Submitted value.
+ * @return array{from: int, to: int} Value to store.
+ */
+function mswpa_sanitize_default_author_setting( $value ): array {
+	$setting = mswpa_normalize_default_author_setting( $value );
+
+	if ( 0 !== $setting['from'] && ( ! get_userdata( $setting['from'] ) || ! get_userdata( $setting['to'] ) ) ) {
+		$setting = mswpa_normalize_default_author_setting( null );
+	}
+
+	$submitted_on = is_array( $value ) && ! empty( $value['from'] ) && ! empty( $value['to'] );
+	if ( $submitted_on && 0 === $setting['from'] ) {
+		$codes = wp_list_pluck( get_settings_errors( MSWPA_DEFAULT_AUTHOR_OPTION ), 'code' );
+		if ( ! in_array( 'mswpa_default_author_invalid', $codes, true ) ) {
+			add_settings_error(
+				MSWPA_DEFAULT_AUTHOR_OPTION,
+				'mswpa_default_author_invalid',
+				__( 'Choose two different users for the default author. The setting is off.', 'ms-wp-abilities' )
+			);
+		}
+	}
+
+	return $setting;
+}
+
+/**
+ * Render the default-author settings form on the WP Abilities page.
+ *
+ * @return void
+ */
+function mswpa_render_default_author_settings() {
+	$setting = mswpa_normalize_default_author_setting( get_option( MSWPA_DEFAULT_AUTHOR_OPTION, array() ) );
+	?>
+	<h2><?php esc_html_e( 'Default author', 'ms-wp-abilities' ); ?></h2>
+	<p>
+		<?php esc_html_e( 'Content is credited to whichever account creates it. If an AI agent connects with its own account, everything it drafts or uploads is credited to that account. Choose the agent account and the person to credit instead. This applies to new posts, pages and media the agent account creates, through any tool. Existing content and revisions are not changed.', 'ms-wp-abilities' ); ?>
+	</p>
+	<?php settings_errors( MSWPA_DEFAULT_AUTHOR_OPTION ); ?>
+	<form method="post" action="options.php">
+		<?php settings_fields( 'mswpa_settings' ); ?>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><label for="mswpa-default-author-from"><?php esc_html_e( 'Agent account', 'ms-wp-abilities' ); ?></label></th>
+				<td>
+					<?php
+					wp_dropdown_users(
+						array(
+							'name'              => MSWPA_DEFAULT_AUTHOR_OPTION . '[from]',
+							'id'                => 'mswpa-default-author-from',
+							'selected'          => $setting['from'],
+							'show_option_none'  => __( '— Off —', 'ms-wp-abilities' ),
+							'option_none_value' => 0,
+							'capability'        => array( 'edit_posts' ),
+						)
+					);
+					?>
+					<p class="description" id="mswpa-default-author-from-description"><?php esc_html_e( 'The account your AI tools connect as.', 'ms-wp-abilities' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="mswpa-default-author-to"><?php esc_html_e( 'Credit its content to', 'ms-wp-abilities' ); ?></label></th>
+				<td>
+					<?php
+					wp_dropdown_users(
+						array(
+							'name'              => MSWPA_DEFAULT_AUTHOR_OPTION . '[to]',
+							'id'                => 'mswpa-default-author-to',
+							'selected'          => $setting['to'],
+							'show_option_none'  => __( '— Off —', 'ms-wp-abilities' ),
+							'option_none_value' => 0,
+							'capability'        => array( 'edit_posts' ),
+						)
+					);
+					?>
+					<p class="description" id="mswpa-default-author-to-description"><?php esc_html_e( 'Shown as the author of anything the agent account creates.', 'ms-wp-abilities' ); ?></p>
+				</td>
+			</tr>
+		</table>
+		<?php submit_button( __( 'Save default author', 'ms-wp-abilities' ) ); ?>
+	</form>
+	<hr>
+	<?php
+}
+
+// -------------------------------------------------------------------------
+// Upload route for request-media-upload. See includes/media-upload.php.
+// -------------------------------------------------------------------------
+add_action( 'rest_api_init', 'mswpa_register_upload_route' );
+/**
+ * Register the route files are sent to with a one-time token.
+ *
+ * @return void
+ */
+function mswpa_register_upload_route() {
+	register_rest_route(
+		MSWPA_UPLOAD_REST_NAMESPACE,
+		MSWPA_UPLOAD_REST_ROUTE,
+		array(
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => 'mswpa_handle_media_upload',
+			'permission_callback' => 'mswpa_media_upload_permission',
+		)
+	);
+}
+
+/**
+ * Let a request through only with a live, well-formed upload token.
+ *
+ * The token stands in for a login: it was issued to a user with upload_files,
+ * is bound to that user, works once and expires after ten minutes. It is only
+ * checked here; the callback consumes it.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return true|WP_Error
+ */
+function mswpa_media_upload_permission( $request ) {
+	$token = (string) $request->get_header( MSWPA_UPLOAD_TOKEN_HEADER );
+	if ( ! mswpa_upload_token_is_wellformed( $token ) ) {
+		return new WP_Error( 'mswpa_upload_invalid_token', __( 'Missing or malformed upload token.', 'ms-wp-abilities' ), array( 'status' => 401 ) );
+	}
+
+	$checked = mswpa_upload_check_record( get_transient( mswpa_upload_token_key( $token ) ), time() );
+	if ( is_string( $checked ) ) {
+		return new WP_Error(
+			'mswpa_upload_' . $checked,
+			'expired_token' === $checked
+				? __( 'This upload link has expired. Request a new one.', 'ms-wp-abilities' )
+				: __( 'This upload link is not valid, or has already been used. Request a new one.', 'ms-wp-abilities' ),
+			array( 'status' => 401 )
+		);
+	}
+
+	return true;
+}
+
+/**
+ * Store an uploaded file in the media library.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function mswpa_handle_media_upload( $request ) {
+	$token   = (string) $request->get_header( MSWPA_UPLOAD_TOKEN_HEADER );
+	$key     = mswpa_upload_token_key( $token );
+	$user_id = mswpa_upload_check_record( get_transient( $key ), time() );
+
+	// Consume before doing anything else. If two requests race with one token,
+	// only the one whose delete removed the row gets through.
+	if ( ! is_int( $user_id ) || ! delete_transient( $key ) ) {
+		return new WP_Error( 'mswpa_upload_invalid_token', __( 'This upload link is not valid, or has already been used. Request a new one.', 'ms-wp-abilities' ), array( 'status' => 401 ) );
+	}
+
+	if ( ! user_can( $user_id, 'upload_files' ) ) {
+		return new WP_Error( 'mswpa_upload_forbidden', __( 'The user this link was issued to can no longer upload files.', 'ms-wp-abilities' ), array( 'status' => 403 ) );
+	}
+
+	$previous_user = get_current_user_id();
+	wp_set_current_user( $user_id );
+
+	try {
+		$result = mswpa_store_uploaded_file( $request );
+	} finally {
+		wp_set_current_user( $previous_user );
+	}
+
+	if ( is_wp_error( $result ) ) {
+		return $result;
+	}
+
+	$response = new WP_REST_Response( $result, 201 );
+	// Keep the edge from caching a per-request answer (Elementor Hosting rewrites Cache-Control).
+	$response->header( 'Cache-Control', 'no-store' );
+	$response->header( 'CDN-Cache-Control', 'no-store' );
+	$response->header( 'Cloudflare-CDN-Cache-Control', 'no-store' );
+
+	return $response;
+}
+
+/**
+ * Validate the request body as an image and add it to the media library.
+ *
+ * Runs as the user the token was issued to, so the attachment's author and the
+ * upload capability checks are theirs (and the default-author setting applies).
+ *
+ * @param WP_REST_Request $request Request.
+ * @return array|WP_Error Attachment details.
+ */
+function mswpa_store_uploaded_file( $request ) {
+	$body  = (string) $request->get_body();
+	$bytes = strlen( $body );
+	$limit = mswpa_upload_size_limit( (int) wp_max_upload_size() );
+
+	if ( 0 === $bytes ) {
+		return new WP_Error( 'mswpa_upload_empty', __( 'The request body is empty. Send the file itself as the body.', 'ms-wp-abilities' ), array( 'status' => 400 ) );
+	}
+	if ( $bytes > $limit ) {
+		return new WP_Error(
+			'mswpa_upload_too_large',
+			/* translators: %s: maximum file size, e.g. "10 MB". */
+			sprintf( __( 'The file is larger than this site accepts (%s).', 'ms-wp-abilities' ), size_format( $limit ) ),
+			array( 'status' => 413 )
+		);
+	}
+
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/media.php';
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+
+	$filename = sanitize_file_name( mswpa_upload_header_text( $request->get_header( MSWPA_UPLOAD_FILENAME_HEADER ) ) );
+	$title    = sanitize_text_field( mswpa_upload_header_text( $request->get_header( MSWPA_UPLOAD_TITLE_HEADER ) ) );
+	$alt      = sanitize_text_field( mswpa_upload_header_text( $request->get_header( MSWPA_UPLOAD_ALT_HEADER ) ) );
+
+	$tmp = wp_tempnam( '' !== $filename ? $filename : 'upload' );
+	if ( ! $tmp || false === file_put_contents( $tmp, $body ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writing a temp file from wp_tempnam() for media_handle_sideload(); WP_Filesystem may need FTP credentials here.
+		return new WP_Error( 'mswpa_upload_tmp_failed', __( 'Could not write the upload to a temporary file.', 'ms-wp-abilities' ), array( 'status' => 500 ) );
+	}
+
+	// Decide the type from the file's own bytes, never from the name or headers.
+	$allowed = mswpa_upload_allowed_mimes();
+	$mime    = wp_get_image_mime( $tmp );
+	$ext_for = array_flip( $allowed );
+	if ( ! $mime || ! isset( $ext_for[ $mime ] ) ) {
+		wp_delete_file( $tmp );
+		return new WP_Error(
+			'mswpa_upload_type',
+			/* translators: %s: list of accepted image types. */
+			sprintf( __( 'The file is not an accepted image type (%s).', 'ms-wp-abilities' ), implode( ', ', array_values( $allowed ) ) ),
+			array( 'status' => 415 )
+		);
+	}
+
+	// Give the file a name with an extension that matches what it really is.
+	$extensions = explode( '|', $ext_for[ $mime ] );
+	$current    = strtolower( (string) pathinfo( $filename, PATHINFO_EXTENSION ) );
+	if ( '' === $filename ) {
+		$filename = 'upload.' . $extensions[0];
+	} elseif ( ! in_array( $current, $extensions, true ) ) {
+		$filename = ( '' !== $current ? (string) pathinfo( $filename, PATHINFO_FILENAME ) : $filename ) . '.' . $extensions[0];
+	}
+
+	$post_data = array();
+	if ( '' !== $title ) {
+		$post_data['post_title'] = $title;
+	}
+
+	$attachment_id = media_handle_sideload(
+		array(
+			'name'     => $filename,
+			'tmp_name' => $tmp,
+		),
+		0,
+		null,
+		$post_data
+	);
+
+	if ( $attachment_id instanceof WP_Error ) {
+		wp_delete_file( $tmp );
+		return new WP_Error( $attachment_id->get_error_code(), $attachment_id->get_error_message(), array( 'status' => 400 ) );
+	}
+
+	if ( '' !== $alt ) {
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt );
+	}
+
+	$log = get_option( MSWPA_AUDIT_LOG_OPTION, array() );
+	$log = is_array( $log ) ? $log : array();
+	update_option(
+		MSWPA_AUDIT_LOG_OPTION,
+		mswpa_audit_append( $log, mswpa_audit_entry( 'rest:' . MSWPA_UPLOAD_REST_NAMESPACE . MSWPA_UPLOAD_REST_ROUTE, array( 'ID' => $attachment_id ), get_current_user_id(), time() ) ),
+		false
+	);
+
+	$meta = wp_get_attachment_metadata( $attachment_id );
+
+	return array(
+		'attachment_id' => (int) $attachment_id,
+		'url'           => (string) wp_get_attachment_url( $attachment_id ),
+		'mime'          => (string) get_post_mime_type( $attachment_id ),
+		'width'         => isset( $meta['width'] ) ? (int) $meta['width'] : null,
+		'height'        => isset( $meta['height'] ) ? (int) $meta['height'] : null,
+		'title'         => get_the_title( $attachment_id ),
+		'alt'           => $alt,
+		'author'        => (int) get_post_field( 'post_author', $attachment_id ),
+	);
+}
+
 add_action( 'admin_menu', 'mswpa_add_admin_menu' );
 /**
  * Register the "WP Abilities" admin page under Tools.
@@ -2504,6 +2949,8 @@ function mswpa_render_admin_page() {
 	?>
 	<div class="wrap">
 		<h1><?php esc_html_e( 'WP Abilities', 'ms-wp-abilities' ); ?></h1>
+
+		<?php mswpa_render_default_author_settings(); ?>
 
 		<?php if ( $snapshot_diff['is_first_visit'] ) : ?>
 			<div class="notice notice-info">

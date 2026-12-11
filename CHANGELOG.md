@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.0 — 2026-12-11
+
+- Added: a default author setting, on Tools > WP Abilities. Choose the account your AI agent connects as and the person to credit. Every new post, page, custom post type item and upload that account creates is credited to that person, whichever tool or route created it: an ability, the REST API, another plugin. Existing content is never changed, so no modified dates move, and revisions keep the agent account so the record of who changed what stays accurate. If the agent names another author explicitly (create-post's `author`), that choice stands. Off until you set it.
+- Added: `request-media-upload`, for uploading image files from the agent's own machine. It issues one-time links: each works once, is tied to the user who asked for it, and expires after 10 minutes. The agent sends the file to the link from a shell, so the image never passes through the conversation. JPEG, PNG, GIF, WebP and AVIF, up to 10 MB or the site's own limit if lower. The type is checked from the file's bytes, not its name. Title and alt text can be sent with the file. Each upload is recorded in the audit trail. Needs a client that can run commands, such as Claude Code.
+
 ## 1.15.0 — 2026-12-06
 
 - Changed: abilities now use the plugin's own namespace, `ms-wp-abilities/` (for example `ms-wp-abilities/create-post`), so approval prompts show the plugin's name instead of a person's. The old `miriamschwab/` names still work as aliases, with the same schemas, permission checks, `rest-write` block list and audit logging, so existing clients and instructions keep working. The aliases stay for the rest of 1.x and will be removed in 2.0. The catalog in the MCP server's instructions lists only the new names. Thanks to @marcop135 for the report (#1) and the change (#4).
