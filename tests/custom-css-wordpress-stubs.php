@@ -25,6 +25,7 @@ function plugin_basename( $file ) {
 
 function add_action( ...$args ) {}
 function add_filter( ...$args ) {}
+function register_deactivation_hook( $file, $callback ) {}
 
 function wp_register_ability( $name, $args ) {
 	$GLOBALS['mswpa_css_test']['abilities'][ $name ] = $args;

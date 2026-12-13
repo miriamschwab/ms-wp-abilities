@@ -13,6 +13,8 @@
  *   mswpa_write_log                 — audit trail of write-ability invocations
  *   mswpa_default_author            — the default-author setting
  *   _transient(_timeout)_mswpa_upload_* — unused one-time upload tokens
+ *   mswpa_confirm_*                 — pending confirmation approvals (1.17.0+)
+ *   mswpa_confirmation_cleanup      — the daily cron event that sweeps expired approvals
  *
  * @package MS_WP_Abilities
  */
@@ -43,3 +45,12 @@ $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, Word
 		$wpdb->esc_like( '_transient_timeout_mswpa_upload_' ) . '%'
 	)
 );
+
+// Pending confirmation approvals (option names end in a random ID), and their cleanup event.
+$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall context, no alternative.
+	$wpdb->prepare(
+		"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
+		$wpdb->esc_like( 'mswpa_confirm_' ) . '%'
+	)
+);
+wp_clear_scheduled_hook( 'mswpa_confirmation_cleanup' );

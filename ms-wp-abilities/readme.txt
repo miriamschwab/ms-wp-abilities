@@ -4,7 +4,7 @@ Tags: ai, mcp, abilities, rest-api, agents
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.16.0
+Stable tag: 1.17.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,7 +45,7 @@ Users:
 
 Site:
 
-* `get-custom-css` / `update-custom-css`: read and replace the active theme's Additional CSS with `edit_css` permission. Read first, preserve existing rules, and confirm the change before updating. Pass the returned `stylesheet` and complete `css`; an empty string clears CSS, and a changed active theme is rejected.
+* `get-custom-css` / `update-custom-css`: read and replace the active theme's Additional CSS with `edit_css` permission. Read first and preserve existing rules; the update asks the user to confirm. Pass the returned `stylesheet` and complete `css`; an empty string clears CSS, and a changed active theme is rejected.
 * `get-site-settings` — site configuration
 * `get-menus` — navigation menus and their items
 
@@ -65,7 +65,7 @@ Updates:
 REST bridge:
 
 * `rest-get` — call any registered REST route (core or a third-party plugin's namespace) with GET only. Fills gaps not covered by a dedicated ability: comments, custom post types, other plugins' data.
-* `rest-write` — call any registered REST route with POST/PUT/PATCH/DELETE. Hard-blocked in code regardless of confirmation: writes to `/wp/v2/users`, `DELETE` on `/wp/v2/plugins`, writes to `/wp/v2/settings`, and any `force=true` (permanent delete bypassing trash).
+* `rest-write` — call any registered REST route with POST/PUT/PATCH/DELETE. Asks the user to confirm. Hard-blocked in code regardless of confirmation: writes to `/wp/v2/users`, `DELETE` on `/wp/v2/plugins`, writes to `/wp/v2/settings`, and any `force=true` (permanent delete bypassing trash).
 
 **Admin UI**
 
@@ -73,16 +73,18 @@ REST bridge:
 
 The same page has a **Default author** setting. Pick the account your AI tools connect as, and the person its content should be credited to. Posts, pages, custom post types and uploads that account creates are then authored by that person, unless the call names an author itself. Only new items are affected, and only if the chosen person is allowed to author that post type.
 
+On WordPress 7.1 and later, the page also shows **recent write activity**: the last 100 calls to abilities that change something, with who ran them, when, the identifying fields (such as a post ID), and for the eight abilities that need confirmation, whether the user confirmed or declined.
+
 **Safety**
 
-Post content updates use a two-step preview/confirm model: changes are staged by `preview-post-update` and committed by `apply-post-update`. The agent is expected to state the exact proposed change in plain language and wait for explicit user approval before calling apply — this is a conversational policy the agent follows, not a timed delay enforced by the code.
+Eight abilities change things that are hard to take back: `apply-post-update`, `trash-post`, `update-custom-css`, `install-plugin`, `activate-plugin`, `update-plugin`, `update-theme` and `rest-write`. With MCP Adapter 0.7 or later, these run through a separate tool, `execute-ability-with-confirmation`. It shows the user a form describing the exact change (for example, which post goes to the trash) and runs only after they allow it. `execute-ability` refuses these abilities under either namespace and points the agent to the confirmation tool. An approval works once, expires after 10 minutes, and only for the same user, application password, ability and parameters. If the client can't show forms, the ability runs as it does without the gate, and the audit trail records that it ran unconfirmed. Without MCP Adapter 0.7, the agent is asked to describe the change and wait for the user's yes, as before.
 
-The REST bridge follows the same policy for any write: state the request, wait for approval, then call `rest-write`. A short list of especially destructive routes is blocked in code regardless of approval — see `rest-write` above.
+Post content updates are staged by `preview-post-update` and committed by `apply-post-update`. A short list of especially destructive routes is blocked in `rest-write` regardless of approval; see `rest-write` above.
 
 **Requirements**
 
 * WordPress 6.9 or higher (Abilities API required)
-* MCP Adapter plugin
+* MCP Adapter plugin (0.7 or later for the confirmation form)
 
 == Installation ==
 
@@ -102,13 +104,19 @@ Each ability checks the appropriate WordPress capability: `edit_posts` for post 
 
 = Does the plugin store any data? =
 
-Yes, five things. When a post update is staged via preview-post-update, the pending update is stored temporarily in user meta under `_mswpa_pending_update_{post_id}`; it expires after 10 minutes and is consumed on apply. The WP Abilities admin page (Tools > WP Abilities) also stores a snapshot of the currently-registered ability list in a site option, `mswpa_abilities_snapshot`, so it can flag what's new or no longer registered since your last visit to that page. On WordPress 7.1 and later, that page also keeps an audit trail of the last 100 invocations of an ability that changes content or configuration, in a site option, `mswpa_write_log`. The trail records the ability name, the user, the time, and the input field names; values are recorded only for identifying fields such as a post ID or a REST route, so post content, REST bodies and meta values are never stored. The default author setting is stored in a site option, `mswpa_default_author`. Upload links issued by request-media-upload are stored as transients named `mswpa_upload_` plus a hash of the token (never the token itself), for at most 10 minutes; each is deleted when it is used. All five are removed on uninstall.
+Yes, six things. When a post update is staged via preview-post-update, the pending update is stored temporarily in user meta under `_mswpa_pending_update_{post_id}`; it expires after 10 minutes and is consumed on apply. The WP Abilities admin page (Tools > WP Abilities) also stores a snapshot of the currently-registered ability list in a site option, `mswpa_abilities_snapshot`, so it can flag what's new or no longer registered since your last visit to that page. On WordPress 7.1 and later, that page also keeps an audit trail of the last 100 invocations of an ability that changes content or configuration, in a site option, `mswpa_write_log`. The trail records the ability name, the user, the time, and the input field names; values are recorded only for identifying fields such as a post ID or a REST route, so post content, REST bodies and meta values are never stored. For abilities that need confirmation, it also records whether the user confirmed, declined, or the client couldn't ask. The default author setting is stored in a site option, `mswpa_default_author`. Upload links issued by request-media-upload are stored as transients named `mswpa_upload_` plus a hash of the token (never the token itself), for at most 10 minutes; each is deleted when it is used. A pending confirmation is stored in a site option named `mswpa_confirm_` plus a random ID, holding a hash of the request rather than its parameters; it is deleted when the user answers, and a daily cleanup removes any older than 10 minutes. All six are removed on uninstall.
 
 = Which ability namespace should clients use? =
 
 Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; the aliases will be removed in 2.0, so new clients and approval rules should use `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
 
 == Changelog ==
+
+= 1.17.0 - 2026-12-13 =
+* Added: a confirmation step for the eight abilities that are hard to undo: apply-post-update, trash-post, update-custom-css, install-plugin, activate-plugin, update-plugin, update-theme and rest-write. With MCP Adapter 0.7 or later, they run through a new tool, `execute-ability-with-confirmation`, which shows the user a form describing the exact change and runs only after they allow it. Until now this was a step the agent was asked to follow in conversation. An approval works once, expires after 10 minutes, and is tied to the same user, application password, ability and parameters, so it can't be reused for anything else.
+* Changed: `execute-ability` refuses those eight abilities, under either namespace, and tells the agent to use the confirmation tool. Clients that can't show forms still run them, and the audit trail records that they ran unconfirmed.
+* Changed: when the full list of abilities is too long for the MCP server's instructions, each ability now keeps the first sentence of its description instead of dropping to its label. On sites with many abilities, agents see what each one does without an extra lookup.
+* Added: the audit trail on Tools > WP Abilities has a Confirmation column: confirmed, declined, unconfirmed, redirected to the confirmation tool, or refused with the reason.
 
 = 1.16.0 - 2026-12-11 =
 * Added: a default author setting, on Tools > WP Abilities. Choose the account your AI agent connects as and the person to credit. Every new post, page, custom post type item and upload that account creates is credited to that person, whichever tool or route created it: an ability, the REST API, another plugin. Existing content is never changed, so no modified dates move, and revisions keep the agent account so the record of who changed what stays accurate. If the agent names another author explicitly (create-post's `author`), that choice stands. Off until you set it.

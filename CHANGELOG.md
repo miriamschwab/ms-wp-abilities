@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0 — 2026-12-13
+
+- Added: a confirmation step for the eight abilities that are hard to undo: apply-post-update, trash-post, update-custom-css, install-plugin, activate-plugin, update-plugin, update-theme and rest-write. With MCP Adapter 0.7 or later they run through a new direct tool, `execute-ability-with-confirmation`, which uses MCP elicitation (a form, over the 2026-07-28 multi-round tool call) to show the user the exact change and runs only after they allow it. Each message is built server-side from the real target: the post's title and status, the plugin's name and version, the REST route and body keys, with secret-looking values hidden. An approval is single-use (consumed atomically with `delete_option`), expires after 10 minutes, and is bound to the user, site, application password, ability and a SHA-256 of the canonical parameters. Permissions and input validation are checked again on every round. Abilities from other plugins can opt in with `meta.confirmation`.
+- Changed: `execute-ability` refuses those eight abilities, under either namespace and through nested calls, with a `confirmation_required` error naming the confirmation tool. Clients that don't declare form elicitation still run them, and the audit trail records `unconfirmed`. Their descriptions and the catalog in the server instructions say which tool to use.
+- Changed: the catalog in the MCP server's instructions gains a tier between full descriptions and labels: each ability's first sentence. On miriamschwab.me the full catalog had grown to 18,854 bytes against the 16,000 budget, so agents were getting labels only; the first-sentence tier is 8,753 bytes. The full description stays one `get-ability-info` call away.
+- Added: the audit trail records each confirmation outcome (confirmed, declined, unconfirmed, redirected, or refused with the reason) and shows it in a new column on Tools > WP Abilities.
+
 ## 1.16.0 — 2026-12-11
 
 - Added: a default author setting, on Tools > WP Abilities. Choose the account your AI agent connects as and the person to credit. Every new post, page, custom post type item and upload that account creates is credited to that person, whichever tool or route created it: an ability, the REST API, another plugin. Existing content is never changed, so no modified dates move, and revisions keep the agent account so the record of who changed what stays accurate. If the agent names another author explicitly (create-post's `author`), that choice stands. Off until you set it.

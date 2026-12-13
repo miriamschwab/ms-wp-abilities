@@ -109,6 +109,76 @@ class AbilityPolicyTest extends TestCase {
 			$this->assertIsString( $entry['cap'], sprintf( '%s cap must be a string.', $name ) );
 			$this->assertIsBool( $entry['write'], sprintf( '%s write flag must be a bool.', $name ) );
 			$this->assertNotSame( '', $entry['cap'], sprintf( '%s cap must not be empty.', $name ) );
+			$this->assertArrayHasKey( 'confirm', $entry, sprintf( '%s has no confirm decision.', $name ) );
+			$this->assertIsBool( $entry['confirm'], sprintf( '%s confirm must be a bool.', $name ) );
+		}
+	}
+
+	/**
+	 * The abilities that need the user's confirmation, spelled out.
+	 *
+	 * The spec's table plus update-custom-css (Decision 30). patch-post-content is
+	 * deliberately not here (Decision 28, choice 2), nor are the other writes,
+	 * which create drafts or change things that are easy to put back. Changing
+	 * this list has to be a deliberate edit.
+	 *
+	 * @return void
+	 */
+	public function testConfirmedAbilitiesAreExactlyTheDecidedOnes(): void {
+		$expected = array(
+			'ms-wp-abilities/activate-plugin',
+			'ms-wp-abilities/apply-post-update',
+			'ms-wp-abilities/install-plugin',
+			'ms-wp-abilities/rest-write',
+			'ms-wp-abilities/trash-post',
+			'ms-wp-abilities/update-custom-css',
+			'ms-wp-abilities/update-plugin',
+			'ms-wp-abilities/update-theme',
+		);
+		$actual   = array_keys( array_filter( mswpa_ability_policy(), static fn( $entry ) => true === $entry['confirm'] ) );
+		sort( $actual );
+		$this->assertSame( $expected, $actual );
+		$this->assertFalse( mswpa_policy_requires_confirmation( 'ms-wp-abilities/patch-post-content' ) );
+		$this->assertTrue( mswpa_policy_requires_confirmation( 'miriamschwab/trash-post' ), 'An alias answers as its canonical name.' );
+		$this->assertFalse( mswpa_policy_requires_confirmation( 'ms-wp-abilities/no-such-ability' ) );
+	}
+
+	/**
+	 * Only a write can need confirmation: a read changes nothing to agree to.
+	 *
+	 * @return void
+	 */
+	public function testOnlyWritesNeedConfirmation(): void {
+		foreach ( mswpa_ability_policy() as $name => $entry ) {
+			if ( $entry['confirm'] ) {
+				$this->assertTrue( $entry['write'], sprintf( '%s needs confirmation but is not a write.', $name ) );
+			}
+		}
+	}
+
+	/**
+	 * The table's confirm flags and the registrations' `confirmation` tags agree.
+	 *
+	 * The tag is what the gate reads at runtime; the table is the reviewed
+	 * decision. Either one changing alone fails here, in both directions.
+	 *
+	 * @return void
+	 */
+	public function testConfirmFlagsMatchTheRegistrationTags(): void {
+		$source = (string) file_get_contents( __DIR__ . '/../ms-wp-abilities/ms-wp-abilities.php' );
+		foreach ( mswpa_test_parse_registrations() as $name => $registration ) {
+			$this->assertSame(
+				mswpa_policy_requires_confirmation( $name ),
+				$registration['confirmation'],
+				sprintf( '%s: the policy table and the registration disagree about confirmation.', $name )
+			);
+			if ( $registration['confirmation'] ) {
+				$this->assertMatchesRegularExpression(
+					'/^function ' . preg_quote( $registration['confirm_builder'], '/' ) . '\( array \$input \): string \{/m',
+					$source,
+					sprintf( '%s names a message builder, %s, that is not defined.', $name, $registration['confirm_builder'] )
+				);
+			}
 		}
 	}
 

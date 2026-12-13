@@ -311,6 +311,59 @@ class AbilityCatalogTest extends TestCase {
 	}
 
 	/**
+	 * Long multi-sentence descriptions degrade to their first sentences, not to labels.
+	 *
+	 * @return void
+	 */
+	public function testLongDescriptionsDegradeToFirstSentence(): void {
+		$rows = array();
+		for ( $i = 0; $i < 40; $i++ ) {
+			$rows[] = array(
+				'name'        => sprintf( 'ns/ability-%02d', $i ),
+				'label'       => 'Label ' . $i,
+				'description' => 'Short summary ' . $i . '. ' . str_repeat( 'More detail here. ', 30 ),
+			);
+		}
+		$catalog = mswpa_build_ability_catalog( $rows );
+
+		$this->assertLessThanOrEqual( MSWPA_CATALOG_MAX_CHARS, strlen( $catalog ) );
+		$this->assertStringContainsString( 'ns/ability-00 — Short summary 0.', $catalog );
+		$this->assertStringNotContainsString( 'More detail here.', $catalog );
+		$this->assertStringNotContainsString( 'Label 0', $catalog );
+	}
+
+	/**
+	 * Where the first sentence ends.
+	 *
+	 * @param string $text     Description.
+	 * @param string $expected First sentence.
+	 * @return void
+	 */
+	#[DataProvider( 'firstSentences' )]
+	public function testFirstSentence( string $text, string $expected ): void {
+		$this->assertSame( $expected, mswpa_catalog_first_sentence( $text ) );
+	}
+
+	/**
+	 * First-sentence cases.
+	 *
+	 * @return array<string, array{0:string,1:string}>
+	 */
+	public static function firstSentences(): array {
+		return array(
+			'two sentences'      => array( 'Move a post to the trash. It can be restored.', 'Move a post to the trash.' ),
+			'one sentence'       => array( 'List posts.', 'List posts.' ),
+			'no full stop'       => array( 'List posts', 'List posts' ),
+			'abbreviation'       => array( 'Read meta, e.g. a key. Then more.', 'Read meta, e.g. a key.' ),
+			'version number'     => array( 'Needs v1.2 or later. More.', 'Needs v1.2 or later.' ),
+			'question mark'      => array( 'Why? Because.', 'Why?' ),
+			'backtick next'      => array( 'Reads CSS. `stylesheet` is returned.', 'Reads CSS.' ),
+			'newlines collapsed' => array( "Line one.\n\nLine two.", 'Line one.' ),
+			'empty'              => array( '', '' ),
+		);
+	}
+
+	/**
 	 * Oversized labels degrade further, to bare names.
 	 *
 	 * @return void

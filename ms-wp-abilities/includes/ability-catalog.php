@@ -133,6 +133,25 @@ function mswpa_catalog_one_line( $text ): string {
 }
 
 /**
+ * The first sentence of a description.
+ *
+ * A sentence ends at '.', '!' or '?' followed by whitespace and then a capital
+ * letter, a digit, a backtick or an opening quote or bracket. Requiring that
+ * next character keeps "e.g. a post" and "v1.2 or later" from ending a
+ * sentence early. Text with no such break is returned whole.
+ *
+ * @param mixed $text Raw description.
+ * @return string Its first sentence on one line, or '' when unusable.
+ */
+function mswpa_catalog_first_sentence( $text ): string {
+	$text = mswpa_catalog_one_line( $text );
+	if ( preg_match( '/^(.+?[.!?])\s+(?=[A-Z0-9`"\'(\[])/u', $text, $m ) ) {
+		return $m[1];
+	}
+	return $text;
+}
+
+/**
  * Render one catalog line.
  *
  * @param string $name   Ability name.
@@ -152,8 +171,12 @@ function mswpa_catalog_line( string $name, string $detail ): string {
  * Build the catalog block for the MCP server's instructions.
  *
  * Rows are `array( 'name' => string, 'label' => string, 'description' => string )`.
- * Three renderings are tried in order of richness and the first one inside the
- * byte budget wins: name and description, then name and label, then bare names.
+ * Four renderings are tried in order of richness and the first one inside the
+ * byte budget wins: name and full description, then name and the description's
+ * first sentence, then name and label, then bare names. The first-sentence tier
+ * was added in 1.17.0, when miriamschwab.me's 66 abilities passed the budget
+ * and the catalog fell straight to labels; the full description is always one
+ * get-ability-info call away.
  * When even bare names do not fit, '' is returned and the caller leaves the
  * server's stock description alone — a truncated catalog would be worse than
  * none, because an agent cannot tell a list that was cut short from a site that
@@ -163,10 +186,12 @@ function mswpa_catalog_line( string $name, string $detail ): string {
  * same reason: every ability is either fully described or uniformly terser, and
  * no ability silently disappears.
  *
- * @param array[] $rows Ability rows, in the order they should be listed.
+ * @param array[] $rows  Ability rows, in the order they should be listed.
+ * @param string  $extra Sentence appended to the preamble (the confirmation
+ *                       gate's, when it is active), or ''.
  * @return string The catalog block, or '' when it cannot fit the budget.
  */
-function mswpa_build_ability_catalog( array $rows ): string {
+function mswpa_build_ability_catalog( array $rows, string $extra = '' ): string {
 	$names = array();
 	foreach ( $rows as $row ) {
 		if ( is_array( $row ) && isset( $row['name'] ) && is_string( $row['name'] ) ) {
@@ -192,10 +217,16 @@ function mswpa_build_ability_catalog( array $rows ): string {
 		'Call any ability below with execute-ability, passing its name as ability_name. Call get-ability-info first when you need the exact input schema. You do not need to call discover-abilities — the full list follows.',
 		'ms-wp-abilities'
 	);
+	if ( '' !== trim( $extra ) ) {
+		$preamble .= ' ' . trim( $extra );
+	}
 
 	$renderings = array(
 		static function ( array $row ): string {
 			return mswpa_catalog_line( (string) ( $row['name'] ?? '' ), (string) ( $row['description'] ?? '' ) );
+		},
+		static function ( array $row ): string {
+			return mswpa_catalog_line( (string) ( $row['name'] ?? '' ), mswpa_catalog_first_sentence( $row['description'] ?? '' ) );
 		},
 		static function ( array $row ): string {
 			return mswpa_catalog_line( (string) ( $row['name'] ?? '' ), (string) ( $row['label'] ?? '' ) );

@@ -64,6 +64,7 @@ require_once __DIR__ . '/../ms-wp-abilities/includes/ability-namespace.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/ability-fields.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/ability-audit-log.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/ability-catalog.php';
+require_once __DIR__ . '/../ms-wp-abilities/includes/confirmation-gate.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/post-author.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/default-author.php';
 require_once __DIR__ . '/../ms-wp-abilities/includes/media-upload.php';
@@ -101,7 +102,7 @@ function wp_json_encode_fallback( $value ) {
  * Shared by AbilityPolicyTest and AbilityAuditLogTest so there is one parser to
  * keep correct rather than two.
  *
- * @return array<string, array{cap: string, required: string[], props: string[], category: string,
+ * @return array<string, array{confirmation: bool, confirm_builder: string, cap: string, required: string[], props: string[], category: string,
  *         mcp_public: bool, enum: string[], row: string[], wants: string[]}>
  *         Ability name => capability, required input keys, all top-level input keys, category,
  *         whether meta.mcp.public is set, and — for the abilities that support field selection —
@@ -168,7 +169,12 @@ function mswpa_test_parse_registrations(): array {
 
 		preg_match_all( '/\$wants\(\s*\'([A-Za-z_]+)\'\s*\)/', $chunk, $wants_names );
 
+		// A `confirmation` entry in the registration's meta tags it for the gate.
+		$confirmation = (bool) preg_match( "/'confirmation'\s*=>\s*array\(\s*\n\s*'message'\s*=>\s*'(mswpa_confirm_message_[a-z_]+)'/", $chunk, $confirm_match );
+
 		$found[ $name_match[1] ] = array(
+			'confirmation'    => $confirmation,
+			'confirm_builder' => $confirmation ? $confirm_match[1] : '',
 			'cap'        => $cap,
 			'required'   => $required,
 			'props'      => $prop_names[1],

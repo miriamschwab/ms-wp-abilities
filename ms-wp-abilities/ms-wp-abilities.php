@@ -3,7 +3,7 @@
  * Plugin Name:       MS WordPress Abilities
  * Plugin URI:        https://miriamschwab.me/plugins/ms-wp-abilities
  * Description:       Registers WordPress core and custom abilities for MCP Adapter access, enabling AI agents to interact with this WordPress site.
- * Version:           1.16.0
+ * Version:           1.17.0
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MSWPA_VERSION', '1.16.0' );
+define( 'MSWPA_VERSION', '1.17.0' );
 define( 'MSWPA_PREVIEW_EXPIRY_SECS', 600 );
 define( 'MSWPA_ABILITIES_SNAPSHOT_OPTION', 'mswpa_abilities_snapshot' );
 define( 'MSWPA_AUDIT_LOG_OPTION', 'mswpa_write_log' );
@@ -35,6 +35,7 @@ require_once plugin_dir_path( __FILE__ ) . 'includes/ability-namespace.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/ability-fields.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/ability-audit-log.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/ability-catalog.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/confirmation-gate.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/post-author.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/default-author.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/media-upload.php';
@@ -227,13 +228,34 @@ add_action( 'wp_ability_invoked', 'mswpa_record_ability_invocation', 10, 2 );
  * @return void
  */
 function mswpa_record_ability_invocation( $ability_name, $input ) {
-	if ( ! is_string( $ability_name ) || ! mswpa_is_write_ability( $ability_name ) ) {
+	if ( ! is_string( $ability_name ) ) {
 		return;
 	}
+	// A call the confirmation gate is running is recorded whatever plugin owns
+	// the ability, with how it was confirmed. See mswpa_confirmation_run().
+	$outcome = mswpa_confirmation_current_outcome( $ability_name );
+	if ( '' === $outcome && ! mswpa_is_write_ability( $ability_name ) ) {
+		return;
+	}
+	if ( '' !== $outcome ) {
+		mswpa_confirmation_mark_logged();
+	}
 
+	mswpa_audit_record( $ability_name, $input, $outcome );
+}
+
+/**
+ * Append one entry to the audit log.
+ *
+ * @param string $ability_name Ability name.
+ * @param mixed  $input        Raw input.
+ * @param string $confirmation Confirmation outcome, or ''.
+ * @return void
+ */
+function mswpa_audit_record( string $ability_name, $input, string $confirmation = '' ): void {
 	$log   = get_option( MSWPA_AUDIT_LOG_OPTION, array() );
 	$log   = is_array( $log ) ? $log : array();
-	$entry = mswpa_audit_entry( $ability_name, $input, get_current_user_id(), time() );
+	$entry = mswpa_audit_entry( $ability_name, $input, get_current_user_id(), time(), $confirmation );
 
 	update_option( MSWPA_AUDIT_LOG_OPTION, mswpa_audit_append( $log, $entry ), false );
 }
@@ -694,7 +716,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/preview-post-update',
 		array(
 			'label'               => __( 'Preview Post Update', 'ms-wp-abilities' ),
-			'description'         => __( 'Stage a proposed post update server-side and return before/after diff. No changes are made. CORRECT USAGE: (1) Present proposed changes to the user as plain text and ask "Here\'s what I propose... should I go ahead?" (2) Wait for explicit user confirmation. (3) Only then call preview-post-update. (4) Immediately call apply-post-update.', 'ms-wp-abilities' ),
+			'description'         => __( 'Stage a proposed post update server-side and return before/after diff. No changes are made. CORRECT USAGE: (1) Present proposed changes to the user as plain text and ask "Here\'s what I propose... should I go ahead?" (2) Wait for explicit user confirmation. (3) Only then call preview-post-update. (4) Immediately call apply-post-update, as its description says.', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -822,7 +844,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/apply-post-update',
 		array(
 			'label'               => __( 'Apply Post Update', 'ms-wp-abilities' ),
-			'description'         => __( 'Apply a pending post update staged by preview-post-update. Call immediately after the user confirms the proposed change. Takes post_id; multiple staged updates can be applied independently.', 'ms-wp-abilities' ),
+			'description'         => __( 'Apply a pending post update staged by preview-post-update. Takes post_id; multiple staged updates can be applied independently.', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -932,7 +954,14 @@ function mswpa_register_abilities() {
 					'edit_link' => get_edit_post_link( $post_id, 'raw' ),
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_apply_post_update',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -968,7 +997,14 @@ function mswpa_register_abilities() {
 					'status' => 'trashed',
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_trash_post',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -1504,7 +1540,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/update-custom-css',
 		array(
 			'label'               => __( 'Update Custom CSS', 'ms-wp-abilities' ),
-			'description'         => __( 'Replace the active theme Additional CSS. Read get-custom-css first, preserve existing rules, show the proposed change to the user and wait for explicit confirmation before calling. Pass its stylesheet identifier; a changed active theme is an error. An empty css string clears Additional CSS.', 'ms-wp-abilities' ),
+			'description'         => __( 'Replace the active theme Additional CSS. Read get-custom-css first and preserve existing rules. Pass its stylesheet identifier; a changed active theme is an error. An empty css string clears Additional CSS.', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -1549,7 +1585,14 @@ function mswpa_register_abilities() {
 					'css'        => wp_get_custom_css( $stylesheet ),
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_update_custom_css',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -1786,7 +1829,14 @@ function mswpa_register_abilities() {
 					'activated'   => $activated,
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_install_plugin',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -1826,7 +1876,14 @@ function mswpa_register_abilities() {
 					'activated'   => true,
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_activate_plugin',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -1876,7 +1933,14 @@ function mswpa_register_abilities() {
 					'new_version' => $plugins[ $plugin_file ]['Version'] ?? null,
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_update_plugin',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -1968,7 +2032,14 @@ function mswpa_register_abilities() {
 					'new_version' => $theme->get( 'Version' ),
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_update_theme',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
 
@@ -2109,7 +2180,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/rest-write',
 		array(
 			'label'               => __( 'REST Write', 'ms-wp-abilities' ),
-			'description'         => __( 'Call any registered WordPress REST API route with a write method (POST, PUT, PATCH, DELETE) — core or a third-party plugin\'s namespace. Use this before concluding that a write action isn\'t possible — most plugins register their own REST namespace matching their slug (e.g. angie/angie.php → /angie/v1); check that namespace\'s routes with rest-get rather than assuming no endpoint exists. CORRECT USAGE: state the exact route, method, and payload to the user in plain language ("Here\'s what I propose... should I go ahead?") and wait for explicit confirmation before calling. Hard-blocked regardless of confirmation: any write to /wp/v2/users, DELETE on /wp/v2/plugins, any write to /wp/v2/settings, and any force=true (permanent delete bypassing trash).', 'ms-wp-abilities' ),
+			'description'         => __( 'Call any registered WordPress REST API route with a write method (POST, PUT, PATCH, DELETE) — core or a third-party plugin\'s namespace. Use this before concluding that a write action isn\'t possible — most plugins register their own REST namespace matching their slug (e.g. angie/angie.php → /angie/v1); check that namespace\'s routes with rest-get rather than assuming no endpoint exists. Before calling, state the exact route, method and payload to the user in plain language. Hard-blocked regardless of confirmation: any write to /wp/v2/users, DELETE on /wp/v2/plugins, any write to /wp/v2/settings, and any force=true (permanent delete bypassing trash).', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -2167,9 +2238,839 @@ function mswpa_register_abilities() {
 					'data'   => $data,
 				);
 			},
-			'meta'                => array( 'mcp' => array( 'public' => true ) ),
+			'meta'                => array(
+				'mcp'          => array( 'public' => true ),
+				// Needs the user's confirmation in a form (includes/confirmation-gate.php).
+				'confirmation' => array(
+					'message'      => 'mswpa_confirm_message_rest_write',
+					'irreversible' => false,
+				),
+			),
 		)
 	);
+}
+
+// -------------------------------------------------------------------------
+// Confirmation gate: risky abilities confirmed by the user through MCP
+// elicitation. The pure logic is in includes/confirmation-gate.php; this part
+// touches WordPress and the MCP Adapter. Decision 28,
+// spec-elicitation-confirmation.md.
+// -------------------------------------------------------------------------
+
+/**
+ * Whether the MCP Adapter can host the confirmation tool (0.7.0+).
+ *
+ * Only direct tools can ask the user anything, and only adapter 0.7.0 added the
+ * call context and the input-required result. On an older adapter there is no
+ * gate, so nothing is blocked and tagged abilities keep today's behavior.
+ *
+ * @return bool True when the gate is active.
+ */
+function mswpa_confirmation_gate_available(): bool {
+	return class_exists( '\\WP\\MCP\\Domain\\Tools\\McpTool' )
+		&& class_exists( '\\WP\\MCP\\Domain\\Tools\\McpInputRequired' )
+		&& class_exists( '\\WP\\MCP\\Domain\\Tools\\McpToolCallContext' )
+		&& is_callable( array( '\\WP\\MCP\\Domain\\Tools\\McpTool', 'fromArray' ) );
+}
+
+/**
+ * Whether an ability needs confirmation, looked up by its canonical name.
+ *
+ * Canonicalizing first means a `miriamschwab/` alias answers exactly as its
+ * canonical ability does (2026-12-05).
+ *
+ * @param string $ability_name Ability name, canonical or alias.
+ * @return bool True when the ability carries a confirmation tag.
+ */
+function mswpa_ability_needs_confirmation( string $ability_name ): bool {
+	$canonical = mswpa_canonical_ability_name( $ability_name );
+	if ( '' === $canonical || ! wp_has_ability( $canonical ) ) {
+		return false;
+	}
+	$ability = wp_get_ability( $canonical );
+	return $ability instanceof WP_Ability && mswpa_confirmation_config( $ability->get_meta() )['tagged'];
+}
+
+/**
+ * Whether the MCP Adapter would let a client call this ability.
+ *
+ * @param WP_Ability $ability The ability.
+ * @return bool True when it is MCP-public and a tool.
+ */
+function mswpa_confirmation_ability_is_exposed( WP_Ability $ability ): bool {
+	$meta = $ability->get_meta();
+	if ( ! mswpa_ability_is_mcp_tool( $meta ) ) {
+		return false;
+	}
+	if ( is_callable( array( '\\WP\\MCP\\Abilities\\McpAbilityExposure', 'is_public' ) ) ) {
+		return (bool) call_user_func( array( '\\WP\\MCP\\Abilities\\McpAbilityExposure', 'is_public' ), $ability );
+	}
+	return mswpa_ability_is_mcp_public( $meta );
+}
+
+/**
+ * Canonical names of every MCP-exposed ability that needs confirmation.
+ *
+ * @return string[] Ability names, sorted.
+ */
+function mswpa_confirmation_tagged_abilities(): array {
+	$names = array();
+	foreach ( mswpa_query_abilities( '', '', '' ) as $ability ) {
+		if ( ! $ability instanceof WP_Ability || ! mswpa_confirmation_config( $ability->get_meta() )['tagged'] ) {
+			continue;
+		}
+		if ( mswpa_confirmation_ability_is_exposed( $ability ) ) {
+			$names[ mswpa_canonical_ability_name( $ability->get_name() ) ] = true;
+		}
+	}
+	$names = array_keys( $names );
+	sort( $names, SORT_STRING );
+	return $names;
+}
+
+add_filter( 'wp_register_ability_args', 'mswpa_confirmation_describe_ability', 20, 2 );
+/**
+ * Tell agents how to call a tagged ability, in its own description.
+ *
+ * Added at registration rather than written into each description, because only
+ * this plugin knows whether the gate exists on this site: another plugin's
+ * ability is tagged whether or not this one is active. Where the adapter can't
+ * host the gate, the sentence asks for confirmation in conversation instead.
+ *
+ * @param array  $args         Ability registration args.
+ * @param string $ability_name Ability being registered.
+ * @return array Filtered args.
+ */
+function mswpa_confirmation_describe_ability( array $args, string $ability_name ): array {
+	unset( $ability_name );
+	$meta = isset( $args['meta'] ) && is_array( $args['meta'] ) ? $args['meta'] : array();
+	if ( ! mswpa_confirmation_config( $meta )['tagged'] ) {
+		return $args;
+	}
+	$suffix      = mswpa_confirmation_gate_available()
+		? mswpa_confirmation_description_suffix()
+		: __( 'State the exact change to the user and wait for their explicit yes before calling.', 'ms-wp-abilities' );
+	$description = isset( $args['description'] ) && is_string( $args['description'] ) ? rtrim( $args['description'] ) : '';
+	if ( false === strpos( $description, $suffix ) ) {
+		$args['description'] = '' === $description ? $suffix : $description . ' ' . $suffix;
+	}
+	return $args;
+}
+
+add_filter( 'mcp_adapter_default_server_config', 'mswpa_confirmation_server_config', 20 );
+/**
+ * Add the confirmation tool to the adapter's default server.
+ *
+ * `tools` takes McpTool objects as well as ability names. The tool is a direct
+ * tool, which is the only kind the adapter lets ask the user a question.
+ *
+ * @param mixed $config Default server config.
+ * @return mixed Config with the tool added, or unchanged.
+ */
+function mswpa_confirmation_server_config( $config ) {
+	if ( ! is_array( $config ) || ! mswpa_confirmation_gate_available() ) {
+		return $config;
+	}
+	$tool = call_user_func(
+		array( '\\WP\\MCP\\Domain\\Tools\\McpTool', 'fromArray' ),
+		array(
+			'name'        => MSWPA_CONFIRM_TOOL_NAME,
+			'title'       => __( 'Execute Ability With Confirmation', 'ms-wp-abilities' ),
+			'description' => mswpa_confirmation_tool_description( mswpa_confirmation_tagged_abilities() ),
+			'inputSchema' => array(
+				'type'       => 'object',
+				'properties' => array(
+					'ability_name' => array(
+						'type'        => 'string',
+						'description' => __( 'The full name of the ability to run, e.g. ms-wp-abilities/trash-post.', 'ms-wp-abilities' ),
+					),
+					'parameters'   => array(
+						'type'        => 'object',
+						'description' => __( 'Parameters to pass to the ability.', 'ms-wp-abilities' ),
+					),
+				),
+				'required'   => array( 'ability_name', 'parameters' ),
+			),
+			'annotations' => array(
+				'readOnlyHint'    => false,
+				'destructiveHint' => true,
+				'idempotentHint'  => false,
+				'openWorldHint'   => false,
+			),
+			'handler'     => 'mswpa_confirmation_tool_handler',
+			// Each round checks the target ability's own permission; this only
+			// keeps anonymous requests out.
+			'permission'  => 'is_user_logged_in',
+		)
+	);
+	if ( ! is_object( $tool ) || is_wp_error( $tool ) ) {
+		return $config;
+	}
+	$tools           = isset( $config['tools'] ) && is_array( $config['tools'] ) ? $config['tools'] : array();
+	$tools[]         = $tool;
+	$config['tools'] = $tools;
+	return $config;
+}
+
+add_filter( 'mcp_adapter_pre_tool_call', 'mswpa_confirmation_block_bypass', 10, 4 );
+/**
+ * Refuse a tagged ability called any way but through the confirmation tool.
+ *
+ * Covers `mcp-adapter-execute-ability` (looking through to the ability it would
+ * run) and any ability-backed tool on any server whose ability is tagged. Every
+ * name is canonicalized, so an alias doesn't get around it. Without this block an
+ * agent could skip the form, so don't remove it to "simplify" the gate.
+ *
+ * Only the MCP path: the core abilities REST API for other plugins' tagged
+ * abilities stays as it is (Decision 28, choice 5).
+ *
+ * @param mixed  $args      Tool arguments, or a WP_Error from an earlier filter.
+ * @param string $tool_name Tool being called.
+ * @param mixed  $mcp_tool  The McpTool instance.
+ * @param mixed  $server    The server.
+ * @return mixed The arguments, or a WP_Error that stops the call.
+ */
+function mswpa_confirmation_block_bypass( $args, $tool_name, $mcp_tool = null, $server = null ) {
+	unset( $server );
+	if ( is_wp_error( $args ) || ! mswpa_confirmation_gate_available() ) {
+		return $args;
+	}
+
+	$backing = null;
+	if ( is_object( $mcp_tool ) && method_exists( $mcp_tool, 'is_ability_backed' ) ) {
+		if ( $mcp_tool->is_ability_backed() ) {
+			$context = method_exists( $mcp_tool, 'get_observability_context' ) ? $mcp_tool->get_observability_context() : array();
+			$backing = is_array( $context ) && isset( $context['ability_name'] ) && is_string( $context['ability_name'] ) ? $context['ability_name'] : null;
+			if ( null === $backing && 'mcp-adapter-execute-ability' === $tool_name ) {
+				$backing = 'mcp-adapter/execute-ability';
+			}
+		}
+	} elseif ( 'mcp-adapter-execute-ability' === $tool_name ) {
+		$backing = 'mcp-adapter/execute-ability';
+	}
+
+	$blocked = mswpa_confirmation_blocked_ability( $backing, $args, 'mswpa_ability_needs_confirmation' );
+	if ( null === $blocked ) {
+		return $args;
+	}
+
+	$logged_input = $args;
+	if ( is_array( $args ) && 'mcp-adapter/execute-ability' === $backing ) {
+		$logged_input = $args['parameters'] ?? array();
+	}
+	mswpa_audit_record( $blocked, $logged_input, MSWPA_CONFIRMATION_REDIRECTED );
+
+	return new WP_Error( 'confirmation_required', mswpa_confirmation_redirect_message( $blocked ) );
+}
+
+/**
+ * State of the gate call in progress, read by the audit log hook.
+ *
+ * @param string $op      `get`, `begin`, `logged` or `end`.
+ * @param string $outcome Outcome to record (with `begin`).
+ * @param string $ability Ability being run (with `begin`).
+ * @return array{outcome: string, ability: string, logged: bool} The state after the operation.
+ */
+function mswpa_confirmation_state( string $op = 'get', string $outcome = '', string $ability = '' ): array {
+	static $state = array(
+		'outcome' => '',
+		'ability' => '',
+		'logged'  => false,
+	);
+	if ( 'begin' === $op ) {
+		$state = array(
+			'outcome' => $outcome,
+			'ability' => mswpa_canonical_ability_name( $ability ),
+			'logged'  => false,
+		);
+	} elseif ( 'logged' === $op ) {
+		$state['logged'] = true;
+	} elseif ( 'end' === $op ) {
+		$state = array(
+			'outcome' => '',
+			'ability' => '',
+			'logged'  => false,
+		);
+	}
+	return $state;
+}
+
+/**
+ * The confirmation outcome to record for an ability being invoked, or ''.
+ *
+ * @param string $ability_name Ability being invoked.
+ * @return string Outcome, or '' when the gate isn't running this ability.
+ */
+function mswpa_confirmation_current_outcome( string $ability_name ): string {
+	$state = mswpa_confirmation_state();
+	if ( '' === $state['outcome'] || $state['logged'] || mswpa_canonical_ability_name( $ability_name ) !== $state['ability'] ) {
+		return '';
+	}
+	return $state['outcome'];
+}
+
+/**
+ * Note that the audit log hook recorded the gate call in progress.
+ *
+ * @return void
+ */
+function mswpa_confirmation_mark_logged(): void {
+	mswpa_confirmation_state( 'logged' );
+}
+
+/**
+ * Normalize an ability's input the way WP_Ability::execute() will.
+ *
+ * The approval binds a hash of this, so it must be what actually runs.
+ *
+ * @param WP_Ability $ability    The ability.
+ * @param mixed      $parameters Parameters from the tool call.
+ * @return mixed Normalized input.
+ */
+function mswpa_confirmation_prepare_input( WP_Ability $ability, $parameters ) {
+	if ( is_callable( array( '\\WP\\MCP\\Domain\\Utils\\AbilityArgumentNormalizer', 'normalize' ) ) ) {
+		$parameters = call_user_func( array( '\\WP\\MCP\\Domain\\Utils\\AbilityArgumentNormalizer', 'normalize' ), $ability, $parameters );
+	}
+	return $ability->normalize_input( $parameters );
+}
+
+/**
+ * Validate input and check permission, as every round must before asking or running.
+ *
+ * @param WP_Ability $ability The ability.
+ * @param mixed      $input   Normalized input.
+ * @return true|WP_Error True, or the reason the call can't go ahead.
+ */
+function mswpa_confirmation_check_call( WP_Ability $ability, $input ) {
+	$valid = $ability->validate_input( $input );
+	if ( is_wp_error( $valid ) ) {
+		return $valid;
+	}
+	$permission = $ability->check_permissions( $input );
+	if ( true !== $permission ) {
+		return new WP_Error(
+			'ability_invalid_permissions',
+			sprintf(
+				/* translators: %s: ability name. */
+				__( 'You don\'t have permission to run %s.', 'ms-wp-abilities' ),
+				$ability->get_name()
+			)
+		);
+	}
+	return true;
+}
+
+/**
+ * Run the ability, recording how it was confirmed.
+ *
+ * WP_Ability::execute() validates and checks permission again, then fires
+ * `wp_ability_invoked`, where mswpa_record_ability_invocation() writes the entry
+ * with this outcome. Before WordPress 7.1 that action doesn't exist, so the entry
+ * is written here instead.
+ *
+ * @param WP_Ability $ability The ability.
+ * @param mixed      $input   Normalized input.
+ * @param string     $outcome `confirmed` or `unconfirmed`.
+ * @return mixed The ability's result.
+ */
+function mswpa_confirmation_run( WP_Ability $ability, $input, string $outcome ) {
+	mswpa_confirmation_state( 'begin', $outcome, $ability->get_name() );
+	try {
+		$result = $ability->execute( $input );
+		$state  = mswpa_confirmation_state();
+		if ( ! $state['logged'] ) {
+			mswpa_audit_record( mswpa_canonical_ability_name( $ability->get_name() ), $input, $outcome );
+		}
+	} finally {
+		mswpa_confirmation_state( 'end' );
+	}
+	return $result;
+}
+
+/**
+ * Record a refused round and build the error the agent gets.
+ *
+ * @param string $ability Canonical ability name.
+ * @param mixed  $input   Input.
+ * @param string $reason  Short reason code for the log.
+ * @param string $message Message for the agent.
+ * @return WP_Error The error.
+ */
+function mswpa_confirmation_refuse( string $ability, $input, string $reason, string $message ): WP_Error {
+	mswpa_audit_record( $ability, $input, MSWPA_CONFIRMATION_REFUSED . ':' . $reason );
+	return new WP_Error( 'confirmation_refused', $message );
+}
+
+/**
+ * Ask the user: an input-required result with the form and the approval ID.
+ *
+ * @param string $message Confirmation message.
+ * @param string $id      Approval ID, sent back by the client as requestState.
+ * @return object The McpInputRequired result.
+ */
+function mswpa_confirmation_ask( string $message, string $id ) {
+	$class = '\\WP\\MCP\\Domain\\Tools\\McpInputRequired';
+	return new $class( mswpa_confirmation_input_requests( $message ), $id );
+}
+
+/**
+ * Handler of the execute-ability-with-confirmation tool.
+ *
+ * Runs again from the start on every round: the adapter keeps no PHP request
+ * waiting for the user. The first round stores a pending approval and asks; the
+ * retry carries the approval ID (requestState) and the user's answer, and is
+ * checked against everything the approval was bound to. The adapter checks the
+ * protocol shape only, so everything about meaning is checked here.
+ *
+ * @param mixed $args    Tool arguments: ability_name and parameters.
+ * @param mixed $context McpToolCallContext, or null.
+ * @return mixed The ability's result, an input-required result, a plain
+ *               "declined" result, or a WP_Error.
+ */
+function mswpa_confirmation_tool_handler( $args, $context = null ) {
+	$args      = is_array( $args ) ? $args : array();
+	$requested = isset( $args['ability_name'] ) && is_string( $args['ability_name'] ) ? $args['ability_name'] : '';
+	$canonical = mswpa_canonical_ability_name( $requested );
+	$ability   = ( '' !== $canonical && wp_has_ability( $canonical ) ) ? wp_get_ability( $canonical ) : null;
+
+	// 1. Only registered, MCP-exposed, tagged abilities.
+	if ( ! $ability instanceof WP_Ability || ! mswpa_confirmation_ability_is_exposed( $ability ) ) {
+		return new WP_Error(
+			'ability_not_found',
+			sprintf(
+				/* translators: %s: ability name. */
+				__( 'Ability "%s" is not available through MCP on this site.', 'ms-wp-abilities' ),
+				$requested
+			)
+		);
+	}
+	$config = mswpa_confirmation_config( $ability->get_meta() );
+	if ( ! $config['tagged'] ) {
+		return new WP_Error(
+			'confirmation_not_needed',
+			sprintf(
+				/* translators: %s: ability name. */
+				__( '%s doesn\'t need confirmation. Call it with execute-ability.', 'ms-wp-abilities' ),
+				$canonical
+			)
+		);
+	}
+
+	// 2. Validate and check permission on every round, before asking or using an approval.
+	$input = mswpa_confirmation_prepare_input( $ability, $args['parameters'] ?? null );
+	$check = mswpa_confirmation_check_call( $ability, $input );
+	if ( is_wp_error( $check ) ) {
+		return $check;
+	}
+
+	$has_context   = is_object( $context ) && method_exists( $context, 'client_supports_elicitation' );
+	$supports_form = $has_context && $context->client_supports_elicitation( 'form' );
+	$continuation  = $has_context && method_exists( $context, 'is_continuation' ) && $context->is_continuation();
+
+	$binding = mswpa_confirmation_binding(
+		get_current_user_id(),
+		get_current_blog_id(),
+		mswpa_confirmation_app_password_uuid(),
+		MSWPA_CONFIRM_TOOL_NAME,
+		$canonical,
+		$input
+	);
+
+	// 3. First round.
+	if ( ! $continuation ) {
+		if ( ! $supports_form ) {
+			// Decision 28, choice 1: a client without forms gets today's behavior.
+			return mswpa_confirmation_run( $ability, $input, MSWPA_CONFIRMATION_UNCONFIRMED );
+		}
+		$message = mswpa_confirmation_message( $config, is_array( $input ) ? $input : array() );
+		if ( null === $message ) {
+			return mswpa_confirmation_refuse( $canonical, $input, 'no-message', __( 'This ability\'s confirmation message could not be built, so it can\'t run.', 'ms-wp-abilities' ) );
+		}
+		$id = bin2hex( random_bytes( 16 ) );
+		if ( ! add_option( MSWPA_CONFIRM_OPTION_PREFIX . $id, mswpa_confirmation_record( $binding, time() ), '', false ) ) {
+			return new WP_Error( 'confirmation_store_failed', __( 'Could not store the pending confirmation. Try again.', 'ms-wp-abilities' ) );
+		}
+		return mswpa_confirmation_ask( $message, $id );
+	}
+
+	// 4. Later rounds: check everything.
+	$id = method_exists( $context, 'request_state' ) ? $context->request_state() : null;
+	if ( ! mswpa_confirmation_is_valid_id( $id ) ) {
+		return mswpa_confirmation_refuse( $canonical, $input, 'bad-state', __( 'The confirmation state is missing or malformed. Call the tool again without it to start over.', 'ms-wp-abilities' ) );
+	}
+	$option = MSWPA_CONFIRM_OPTION_PREFIX . $id;
+	$reason = mswpa_confirmation_check_record( get_option( $option, false ), $binding, time() );
+	if ( '' !== $reason ) {
+		if ( 'expired' === $reason || 'malformed' === $reason ) {
+			delete_option( $option );
+		}
+		$messages = array(
+			'missing'   => __( 'This confirmation is unknown or was already used. Nothing ran. Start over if the user still wants this.', 'ms-wp-abilities' ),
+			'malformed' => __( 'This confirmation is unreadable. Nothing ran. Start over if the user still wants this.', 'ms-wp-abilities' ),
+			'expired'   => __( 'This confirmation expired after 10 minutes. Nothing ran. Start over if the user still wants this.', 'ms-wp-abilities' ),
+			'mismatch'  => __( 'This confirmation was given for a different request (another user, client, ability or parameters). Nothing ran.', 'ms-wp-abilities' ),
+		);
+		return mswpa_confirmation_refuse( $canonical, $input, $reason, $messages[ $reason ] ?? $messages['missing'] );
+	}
+
+	// 5. Read the answer strictly.
+	$answer = mswpa_confirmation_read_answer( method_exists( $context, 'input_responses' ) ? $context->input_responses() : null );
+	if ( 'missing' === $answer ) {
+		$message = mswpa_confirmation_message( $config, is_array( $input ) ? $input : array() );
+		if ( null === $message ) {
+			delete_option( $option );
+			return mswpa_confirmation_refuse( $canonical, $input, 'no-message', __( 'This ability\'s confirmation message could not be built, so it can\'t run.', 'ms-wp-abilities' ) );
+		}
+		return mswpa_confirmation_ask( $message, $id );
+	}
+	if ( 'decline' === $answer ) {
+		delete_option( $option );
+		mswpa_audit_record( $canonical, $input, MSWPA_CONFIRMATION_DECLINED );
+		return array(
+			'declined' => true,
+			'message'  => __( 'The user declined. Don\'t retry this unless they ask again.', 'ms-wp-abilities' ),
+		);
+	}
+	if ( 'allow' !== $answer ) {
+		delete_option( $option );
+		return mswpa_confirmation_refuse( $canonical, $input, 'invalid-answer', __( 'The confirmation answer was not a clear yes. Nothing ran.', 'ms-wp-abilities' ) );
+	}
+
+	// 6. Use the approval once: only the request whose delete succeeds runs it.
+	if ( ! delete_option( $option ) ) {
+		return mswpa_confirmation_refuse( $canonical, $input, 'already-used', __( 'This confirmation was already used. Nothing ran again.', 'ms-wp-abilities' ) );
+	}
+	return mswpa_confirmation_run( $ability, $input, MSWPA_CONFIRMATION_CONFIRMED );
+}
+
+/**
+ * UUID of the Application Password that authenticated this request, or ''.
+ *
+ * Binds an approval to one client: two MCP clients of the same user use
+ * different Application Passwords. '' for cookie or other authentication, which
+ * still binds to the user and blog.
+ *
+ * @return string The UUID, or ''.
+ */
+function mswpa_confirmation_app_password_uuid(): string {
+	if ( ! function_exists( 'rest_get_authenticated_app_password' ) ) {
+		return '';
+	}
+	$uuid = rest_get_authenticated_app_password();
+	return is_string( $uuid ) ? $uuid : '';
+}
+
+add_action( 'init', 'mswpa_confirmation_schedule_cleanup' );
+/**
+ * Schedule the daily sweep of expired approvals.
+ *
+ * @return void
+ */
+function mswpa_confirmation_schedule_cleanup(): void {
+	if ( ! wp_next_scheduled( 'mswpa_confirmation_cleanup' ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'mswpa_confirmation_cleanup' );
+	}
+}
+
+add_action( 'mswpa_confirmation_cleanup', 'mswpa_confirmation_cleanup_expired' );
+/**
+ * Delete pending approvals that expired without being answered.
+ *
+ * @return void
+ */
+function mswpa_confirmation_cleanup_expired(): void {
+	global $wpdb;
+	$names = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Option names by prefix; there is no API for that, and a cron sweep must not be cached.
+		$wpdb->prepare(
+			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s",
+			$wpdb->esc_like( MSWPA_CONFIRM_OPTION_PREFIX ) . '%'
+		)
+	);
+	$now   = time();
+	foreach ( (array) $names as $name ) {
+		if ( mswpa_confirmation_record_is_stale( get_option( $name, false ), $now ) ) {
+			delete_option( $name );
+		}
+	}
+}
+
+register_deactivation_hook( __FILE__, 'mswpa_confirmation_unschedule_cleanup' );
+/**
+ * Remove the cleanup event when the plugin is deactivated.
+ *
+ * @return void
+ */
+function mswpa_confirmation_unschedule_cleanup(): void {
+	wp_clear_scheduled_hook( 'mswpa_confirmation_cleanup' );
+}
+
+// -------------------------------------------------------------------------
+// Confirmation messages, one per tagged ability. Each says exactly what the
+// user is agreeing to, from the validated input, and never includes secrets.
+// -------------------------------------------------------------------------
+
+/**
+ * Plain text from a title or name that may hold entities or tags.
+ *
+ * @param mixed $text Raw text.
+ * @param int   $max  Maximum characters.
+ * @return string Plain, shortened text.
+ */
+function mswpa_confirm_plain( $text, int $max = 120 ): string {
+	return mswpa_confirmation_short( html_entity_decode( wp_strip_all_tags( (string) $text ), ENT_QUOTES, 'UTF-8' ), $max );
+}
+
+/**
+ * Confirmation message for trash-post.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_trash_post( array $input ): string {
+	$post_id = absint( $input['post_id'] ?? 0 );
+	$post    = $post_id ? get_post( $post_id ) : null;
+	if ( ! $post instanceof WP_Post ) {
+		/* translators: %d: post ID. */
+		return sprintf( __( 'Move post %d to the trash? No post with this ID was found, so it will fail.', 'ms-wp-abilities' ), $post_id );
+	}
+	$type   = get_post_type_object( $post->post_type );
+	$status = get_post_status_object( $post->post_status );
+	$title  = '' === trim( $post->post_title ) ? __( '(no title)', 'ms-wp-abilities' ) : mswpa_confirm_plain( $post->post_title );
+	return sprintf(
+		/* translators: 1: post title, 2: post type, 3: post ID, 4: post status, 5: post date. */
+		__( 'Move "%1$s" (%2$s %3$d, %4$s, dated %5$s) to the trash? It can be restored from the trash in wp-admin.', 'ms-wp-abilities' ),
+		$title,
+		$type ? mswpa_confirm_plain( $type->labels->singular_name, 40 ) : $post->post_type,
+		$post_id,
+		$status ? mswpa_confirm_plain( $status->label, 40 ) : $post->post_status,
+		get_the_date( 'Y-m-d', $post )
+	);
+}
+
+/**
+ * Confirmation message for apply-post-update: which fields change, and to what.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_apply_post_update( array $input ): string {
+	$post_id = absint( $input['post_id'] ?? 0 );
+	$pending = get_user_meta( get_current_user_id(), '_mswpa_pending_update_' . $post_id, true );
+	$post    = $post_id ? get_post( $post_id ) : null;
+	$title   = $post instanceof WP_Post && '' !== trim( $post->post_title ) ? mswpa_confirm_plain( $post->post_title ) : __( '(no title)', 'ms-wp-abilities' );
+	if ( ! is_array( $pending ) || empty( $pending['raw_input'] ) || ! is_array( $pending['raw_input'] ) ) {
+		/* translators: %d: post ID. */
+		return sprintf( __( 'Apply a staged update to post %d? No update is staged for it, so it will fail.', 'ms-wp-abilities' ), $post_id );
+	}
+	$raw     = $pending['raw_input'];
+	$changes = array();
+	if ( isset( $raw['title'] ) && '' !== $raw['title'] ) {
+		/* translators: %s: new title. */
+		$changes[] = sprintf( __( 'title to "%s"', 'ms-wp-abilities' ), mswpa_confirm_plain( $raw['title'] ) );
+	}
+	if ( isset( $raw['status'] ) ) {
+		/* translators: %s: new status. */
+		$changes[] = sprintf( __( 'status to %s', 'ms-wp-abilities' ), mswpa_confirmation_short( $raw['status'], 20 ) );
+	}
+	if ( isset( $raw['content'] ) ) {
+		$changes[] = sprintf(
+			/* translators: 1: new length, 2: current length, both in characters. */
+			__( 'content (%1$d characters, now %2$d)', 'ms-wp-abilities' ),
+			mb_strlen( (string) $raw['content'] ),
+			$post instanceof WP_Post ? mb_strlen( $post->post_content ) : 0
+		);
+	}
+	if ( isset( $raw['excerpt'] ) ) {
+		/* translators: %s: new excerpt, shortened. */
+		$changes[] = sprintf( __( 'excerpt to "%s"', 'ms-wp-abilities' ), mswpa_confirm_plain( $raw['excerpt'], 80 ) );
+	}
+	if ( isset( $raw['categories'] ) && is_array( $raw['categories'] ) ) {
+		/* translators: %s: category names. */
+		$changes[] = sprintf( __( 'categories to %s', 'ms-wp-abilities' ), mswpa_confirm_plain( implode( ', ', array_map( 'strval', $raw['categories'] ) ), 100 ) );
+	}
+	if ( isset( $raw['tags'] ) && is_array( $raw['tags'] ) ) {
+		/* translators: %s: tag names. */
+		$changes[] = sprintf( __( 'tags to %s', 'ms-wp-abilities' ), mswpa_confirm_plain( implode( ', ', array_map( 'strval', $raw['tags'] ) ), 100 ) );
+	}
+	if ( isset( $raw['meta'] ) && is_array( $raw['meta'] ) ) {
+		/* translators: %s: meta keys. */
+		$changes[] = sprintf( __( 'meta %s', 'ms-wp-abilities' ), mswpa_confirm_plain( implode( ', ', array_map( 'strval', array_keys( $raw['meta'] ) ) ), 100 ) );
+	}
+	return sprintf(
+		/* translators: 1: post title, 2: post ID, 3: list of changes. */
+		__( 'Apply the staged update to "%1$s" (post %2$d)? It changes: %3$s. Earlier versions stay in the post\'s revisions.', 'ms-wp-abilities' ),
+		$title,
+		$post_id,
+		$changes ? implode( '; ', $changes ) : __( 'nothing', 'ms-wp-abilities' )
+	);
+}
+
+/**
+ * Confirmation message for update-custom-css.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_update_custom_css( array $input ): string {
+	$stylesheet = isset( $input['stylesheet'] ) && is_string( $input['stylesheet'] ) ? $input['stylesheet'] : '';
+	$css        = isset( $input['css'] ) && is_string( $input['css'] ) ? $input['css'] : '';
+	$theme      = wp_get_theme( $stylesheet );
+	$name       = $theme->exists() ? mswpa_confirm_plain( $theme->get( 'Name' ), 60 ) : $stylesheet;
+	$current    = mb_strlen( wp_get_custom_css( $stylesheet ) );
+	if ( '' === trim( $css ) ) {
+		/* translators: 1: theme name, 2: current length in characters. */
+		return sprintf( __( 'Clear all Additional CSS for the %1$s theme (%2$d characters now)? This replaces the whole site\'s custom CSS.', 'ms-wp-abilities' ), $name, $current );
+	}
+	return sprintf(
+		/* translators: 1: theme name, 2: current length, 3: new length, both in characters. */
+		__( 'Replace the Additional CSS for the %1$s theme (%2$d characters now, %3$d after)? This replaces the whole site\'s custom CSS. Earlier versions stay in its revisions.', 'ms-wp-abilities' ),
+		$name,
+		$current,
+		mb_strlen( $css )
+	);
+}
+
+/**
+ * Confirmation message for install-plugin.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_install_plugin( array $input ): string {
+	$slug     = sanitize_key( (string) ( $input['slug'] ?? '' ) );
+	$activate = rest_sanitize_boolean( $input['activate'] ?? false );
+	require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+	$api = plugins_api(
+		'plugin_information',
+		array(
+			'slug'   => $slug,
+			'fields' => array(
+				'sections' => false,
+				'reviews'  => false,
+				'banners'  => false,
+				'icons'    => false,
+				'versions' => false,
+			),
+		)
+	);
+	if ( is_wp_error( $api ) || ! is_object( $api ) || empty( $api->name ) ) {
+		/* translators: %s: plugin slug. */
+		return sprintf( __( 'Install the plugin "%s" from WordPress.org? It wasn\'t found there, so it will fail.', 'ms-wp-abilities' ), $slug );
+	}
+	if ( $activate ) {
+		/* translators: 1: plugin name, 2: version, 3: slug. */
+		$format = __( 'Install %1$s %2$s (slug %3$s) from WordPress.org and activate it?', 'ms-wp-abilities' );
+	} else {
+		/* translators: 1: plugin name, 2: version, 3: slug. */
+		$format = __( 'Install %1$s %2$s (slug %3$s) from WordPress.org? It won\'t be activated.', 'ms-wp-abilities' );
+	}
+	return sprintf(
+		$format,
+		mswpa_confirm_plain( $api->name, 80 ),
+		mswpa_confirmation_short( $api->version ?? '', 20 ),
+		$slug
+	);
+}
+
+/**
+ * Confirmation message for activate-plugin.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_activate_plugin( array $input ): string {
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	$file    = sanitize_text_field( (string) ( $input['plugin_file'] ?? '' ) );
+	$plugins = get_plugins();
+	if ( ! isset( $plugins[ $file ] ) ) {
+		/* translators: %s: plugin file. */
+		return sprintf( __( 'Activate the plugin %s? It isn\'t installed, so it will fail.', 'ms-wp-abilities' ), mswpa_confirmation_short( $file, 100 ) );
+	}
+	return sprintf(
+		/* translators: 1: plugin name, 2: version, 3: plugin file. */
+		__( 'Activate %1$s %2$s (%3$s)?', 'ms-wp-abilities' ),
+		mswpa_confirm_plain( $plugins[ $file ]['Name'], 80 ),
+		mswpa_confirmation_short( $plugins[ $file ]['Version'], 20 ),
+		$file
+	);
+}
+
+/**
+ * Confirmation message for update-plugin.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_update_plugin( array $input ): string {
+	require_once ABSPATH . 'wp-admin/includes/plugin.php';
+	$file    = sanitize_text_field( (string) ( $input['plugin_file'] ?? '' ) );
+	$plugins = get_plugins();
+	$updates = get_site_transient( 'update_plugins' );
+	$name    = isset( $plugins[ $file ] ) ? mswpa_confirm_plain( $plugins[ $file ]['Name'], 80 ) : mswpa_confirmation_short( $file, 100 );
+	if ( ! is_object( $updates ) || ! isset( $updates->response[ $file ] ) ) {
+		/* translators: %s: plugin name. */
+		return sprintf( __( 'Update %s? No update is available for it, so it will fail.', 'ms-wp-abilities' ), $name );
+	}
+	$new = is_object( $updates->response[ $file ] ) ? ( $updates->response[ $file ]->new_version ?? '' ) : '';
+	return sprintf(
+		/* translators: 1: plugin name, 2: current version, 3: new version. */
+		__( 'Update %1$s from %2$s to %3$s?', 'ms-wp-abilities' ),
+		$name,
+		mswpa_confirmation_short( $plugins[ $file ]['Version'] ?? '', 20 ),
+		mswpa_confirmation_short( $new, 20 )
+	);
+}
+
+/**
+ * Confirmation message for update-theme.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_update_theme( array $input ): string {
+	$slug    = sanitize_key( (string) ( $input['slug'] ?? '' ) );
+	$theme   = wp_get_theme( $slug );
+	$updates = get_site_transient( 'update_themes' );
+	$name    = $theme->exists() ? mswpa_confirm_plain( $theme->get( 'Name' ), 80 ) : $slug;
+	if ( ! is_object( $updates ) || ! isset( $updates->response[ $slug ] ) ) {
+		/* translators: %s: theme name. */
+		return sprintf( __( 'Update the %s theme? No update is available for it, so it will fail.', 'ms-wp-abilities' ), $name );
+	}
+	$response = (array) $updates->response[ $slug ];
+	return sprintf(
+		/* translators: 1: theme name, 2: current version, 3: new version. */
+		__( 'Update the %1$s theme from %2$s to %3$s?', 'ms-wp-abilities' ),
+		$name,
+		mswpa_confirmation_short( $theme->get( 'Version' ), 20 ),
+		mswpa_confirmation_short( $response['new_version'] ?? '', 20 )
+	);
+}
+
+/**
+ * Confirmation message for rest-write: method, route, and the body's keys with short values.
+ *
+ * Body keys are shown as the dispatcher will send them (sanitize_key()), and any
+ * key that looks like it holds a secret is hidden.
+ *
+ * @param array $input Validated input.
+ * @return string The message.
+ */
+function mswpa_confirm_message_rest_write( array $input ): string {
+	$method  = strtoupper( sanitize_text_field( (string) ( $input['method'] ?? '' ) ) );
+	$route   = '/' . ltrim( sanitize_text_field( (string) ( $input['route'] ?? '' ) ), '/' );
+	$body    = ! empty( $input['body'] ) && is_array( $input['body'] ) ? mswpa_normalize_rest_body( $input['body'] ) : array();
+	$summary = mswpa_confirmation_fields_summary( $body );
+	if ( '' === $summary ) {
+		/* translators: 1: HTTP method, 2: REST route. */
+		$message = sprintf( __( 'Send %1$s %2$s with no body?', 'ms-wp-abilities' ), $method, mswpa_confirmation_short( $route, 200 ) );
+	} else {
+		/* translators: 1: HTTP method, 2: REST route, 3: body fields. */
+		$message = sprintf( __( 'Send %1$s %2$s with %3$s?', 'ms-wp-abilities' ), $method, mswpa_confirmation_short( $route, 200 ), $summary );
+	}
+	if ( 'DELETE' === $method ) {
+		$message .= ' ' . __( 'On some routes a DELETE can\'t be undone.', 'ms-wp-abilities' );
+	}
+	return $message;
 }
 
 // -------------------------------------------------------------------------
@@ -2401,7 +3302,8 @@ function mswpa_catalog_server_description( $config ) {
 		);
 	}
 
-	$catalog = mswpa_build_ability_catalog( $rows );
+	$extra   = mswpa_confirmation_gate_available() ? mswpa_confirmation_catalog_sentence( mswpa_confirmation_tagged_abilities() ) : '';
+	$catalog = mswpa_build_ability_catalog( $rows, $extra );
 	if ( '' === $catalog ) {
 		return $config;
 	}
@@ -3114,7 +4016,7 @@ function mswpa_render_admin_page() {
 			<?php
 			printf(
 				/* translators: %d: maximum number of log entries retained. */
-				esc_html__( 'The last %d invocations of an ability that changes content or configuration, newest first. Recorded before the permission check, so calls that were blocked or refused appear here too. Input values are recorded only for identifying fields — post content, REST bodies and meta values are never stored.', 'ms-wp-abilities' ),
+				esc_html__( 'The last %d invocations of an ability that changes content or configuration, newest first. Recorded before the permission check, so calls that were blocked or refused appear here too. Input values are recorded only for identifying fields — post content, REST bodies and meta values are never stored. For abilities that need confirmation, the last column says how the call was confirmed: confirmed (the user said yes in a form), declined, unconfirmed (the client could not show a form, so it ran without one), redirected (it was called through execute-ability and turned away) or refused (an expired, reused or mismatched confirmation, or another check failed; nothing ran).', 'ms-wp-abilities' ),
 				(int) MSWPA_AUDIT_LOG_MAX
 			);
 			?>
@@ -3126,12 +4028,13 @@ function mswpa_render_admin_page() {
 					<th><?php esc_html_e( 'User', 'ms-wp-abilities' ); ?></th>
 					<th><?php esc_html_e( 'Ability', 'ms-wp-abilities' ); ?></th>
 					<th><?php esc_html_e( 'Input', 'ms-wp-abilities' ); ?></th>
+					<th><?php esc_html_e( 'Confirmation', 'ms-wp-abilities' ); ?></th>
 				</tr>
 			</thead>
 			<tbody>
 				<?php if ( empty( $audit_log ) ) : ?>
 					<tr>
-						<td colspan="4"><?php esc_html_e( 'No write abilities have been invoked yet.', 'ms-wp-abilities' ); ?></td>
+						<td colspan="5"><?php esc_html_e( 'No write abilities have been invoked yet.', 'ms-wp-abilities' ); ?></td>
 					</tr>
 				<?php else : ?>
 					<?php foreach ( $audit_log as $entry ) : ?>
@@ -3170,6 +4073,7 @@ function mswpa_render_admin_page() {
 									<span class="description"><?php esc_html_e( 'no input', 'ms-wp-abilities' ); ?></span>
 								<?php endif; ?>
 							</td>
+							<td><?php echo esc_html( isset( $entry['confirmation'] ) ? (string) $entry['confirmation'] : '' ); ?></td>
 						</tr>
 					<?php endforeach; ?>
 				<?php endif; ?>

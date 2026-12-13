@@ -2,7 +2,7 @@
 /**
  * Central policy table for this plugin's abilities.
  *
- * One table, four consumers:
+ * One table, four consumers (and the confirmation decisions, checked by tests):
  *
  *   1. mswpa_force_no_rest_exposure()   — keeps every ability out of the core
  *                                         abilities REST API.
@@ -67,136 +67,172 @@ function mswpa_canonical_ability_name( string $ability_name ): string {
  * a proposal into user meta and explicitly changes nothing about the post; the
  * paired apply-post-update is the mutation, and is what the log should record.
  *
- * @return array<string, array{cap: string, write: bool}> Ability name => policy.
+ * `confirm` records whether the ability needs the user's confirmation in a form
+ * before it runs (includes/confirmation-gate.php, Decision 28). The table is the
+ * reviewed decision for every ability, write or read; the `confirmation` entry in
+ * each tagged registration's meta is what the gate reads at runtime, and
+ * AbilityPolicyTest holds the two together. A write ability without a deliberate
+ * `confirm` value fails that test.
+ *
+ * @return array<string, array{cap: string, write: bool, confirm: bool}> Ability name => policy.
  */
 function mswpa_ability_policy(): array {
 	return array(
 		// Posts and pages.
 		'ms-wp-abilities/get-posts'             => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/get-pages'             => array(
-			'cap'   => 'edit_pages',
-			'write' => false,
+			'cap'     => 'edit_pages',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/create-post'           => array(
-			'cap'   => 'edit_posts',
-			'write' => true,
+			'cap'     => 'edit_posts',
+			'write'   => true,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/patch-post-content'    => array(
-			'cap'   => 'edit_posts',
-			'write' => true,
+			'cap'     => 'edit_posts',
+			'write'   => true,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/preview-post-update'   => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/apply-post-update'     => array(
-			'cap'   => 'edit_posts',
-			'write' => true,
+			'cap'     => 'edit_posts',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/trash-post'            => array(
-			'cap'   => 'delete_posts',
-			'write' => true,
+			'cap'     => 'delete_posts',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/get-post-meta'         => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/get-post-types'        => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 
 		// Taxonomies.
 		'ms-wp-abilities/get-categories'        => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/get-tags'              => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/create-term'           => array(
-			'cap'   => 'manage_categories',
-			'write' => true,
+			'cap'     => 'manage_categories',
+			'write'   => true,
+			'confirm' => false,
 		),
 
 		// Media.
 		'ms-wp-abilities/get-media'             => array(
-			'cap'   => 'upload_files',
-			'write' => false,
+			'cap'     => 'upload_files',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/update-media-meta'     => array(
-			'cap'   => 'upload_files',
-			'write' => true,
+			'cap'     => 'upload_files',
+			'write'   => true,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/request-media-upload'  => array(
-			'cap'   => 'upload_files',
-			'write' => true,
+			'cap'     => 'upload_files',
+			'write'   => true,
+			'confirm' => false,
 		),
 
 		// Site.
 		'ms-wp-abilities/get-custom-css'        => array(
-			'cap'   => 'edit_css',
-			'write' => false,
+			'cap'     => 'edit_css',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/update-custom-css'     => array(
-			'cap'   => 'edit_css',
-			'write' => true,
+			'cap'     => 'edit_css',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/get-users'             => array(
-			'cap'   => 'list_users',
-			'write' => false,
+			'cap'     => 'list_users',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/get-site-settings'     => array(
-			'cap'   => 'manage_options',
-			'write' => false,
+			'cap'     => 'manage_options',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/get-menus'             => array(
-			'cap'   => 'edit_theme_options',
-			'write' => false,
+			'cap'     => 'edit_theme_options',
+			'write'   => false,
+			'confirm' => false,
 		),
 
 		// Plugins and themes.
 		'ms-wp-abilities/get-plugins'           => array(
-			'cap'   => 'activate_plugins',
-			'write' => false,
+			'cap'     => 'activate_plugins',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/install-plugin'        => array(
-			'cap'   => 'install_plugins',
-			'write' => true,
+			'cap'     => 'install_plugins',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/activate-plugin'       => array(
-			'cap'   => 'activate_plugins',
-			'write' => true,
+			'cap'     => 'activate_plugins',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/update-plugin'         => array(
-			'cap'   => 'update_plugins',
-			'write' => true,
+			'cap'     => 'update_plugins',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/get-themes'            => array(
-			'cap'   => 'switch_themes',
-			'write' => false,
+			'cap'     => 'switch_themes',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/update-theme'          => array(
-			'cap'   => 'update_themes',
-			'write' => true,
+			'cap'     => 'update_themes',
+			'write'   => true,
+			'confirm' => true,
 		),
 		'ms-wp-abilities/get-available-updates' => array(
-			'cap'   => 'update_plugins',
-			'write' => false,
+			'cap'     => 'update_plugins',
+			'write'   => false,
+			'confirm' => false,
 		),
 
 		// REST bridge.
 		'ms-wp-abilities/rest-get'              => array(
-			'cap'   => 'edit_posts',
-			'write' => false,
+			'cap'     => 'edit_posts',
+			'write'   => false,
+			'confirm' => false,
 		),
 		'ms-wp-abilities/rest-write'            => array(
-			'cap'   => 'edit_posts',
-			'write' => true,
+			'cap'     => 'edit_posts',
+			'write'   => true,
+			'confirm' => true,
 		),
 	);
 }
@@ -224,6 +260,18 @@ function mswpa_is_write_ability( string $ability_name ): bool {
 	$ability_name = mswpa_canonical_ability_name( $ability_name );
 	$policy       = mswpa_ability_policy();
 	return isset( $policy[ $ability_name ] ) && true === $policy[ $ability_name ]['write'];
+}
+
+/**
+ * Whether the policy table says an ability needs the user's confirmation.
+ *
+ * @param string $ability_name Ability name, canonical or legacy.
+ * @return bool True when the table marks it `confirm`.
+ */
+function mswpa_policy_requires_confirmation( string $ability_name ): bool {
+	$ability_name = mswpa_canonical_ability_name( $ability_name );
+	$policy       = mswpa_ability_policy();
+	return isset( $policy[ $ability_name ]['confirm'] ) && true === $policy[ $ability_name ]['confirm'];
 }
 
 /**

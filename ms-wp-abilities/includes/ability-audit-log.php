@@ -142,22 +142,32 @@ function mswpa_summarize_ability_input( $input ): array {
 /**
  * Build one audit log entry.
  *
+ * `$confirmation` says how a call through the confirmation gate was confirmed
+ * (includes/confirmation-gate.php): `confirmed`, `declined`, `unconfirmed`,
+ * `redirected`, or `refused:<reason>`. It is left out of the entry when empty,
+ * so entries for untagged abilities keep their old shape.
+ *
  * @param string $ability_name Ability that was invoked.
  * @param mixed  $input        Raw ability input, before normalization.
  * @param int    $user_id      Acting user ID. 0 when there is no current user.
  * @param int    $timestamp    Unix timestamp of the invocation.
+ * @param string $confirmation Confirmation outcome, or '' when none applies.
  * @return array The entry to store.
  */
-function mswpa_audit_entry( string $ability_name, $input, int $user_id, int $timestamp ): array {
+function mswpa_audit_entry( string $ability_name, $input, int $user_id, int $timestamp, string $confirmation = '' ): array {
 	$summary = mswpa_summarize_ability_input( $input );
 
-	return array(
+	$entry = array(
 		'ability' => $ability_name,
 		'user'    => $user_id,
 		'time'    => $timestamp,
 		'keys'    => $summary['keys'],
 		'values'  => $summary['values'],
 	);
+	if ( '' !== $confirmation ) {
+		$entry['confirmation'] = mb_substr( $confirmation, 0, 60 );
+	}
+	return $entry;
 }
 
 /**

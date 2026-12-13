@@ -8,7 +8,7 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 
 ## Abilities included
 
-32 abilities: 29 plugin abilities under `ms-wp-abilities/`, plus 3 WordPress core abilities (`get-site-info`, `get-user-info`, `get-environment-info`) explicitly opted into MCP visibility. Existing `miriamschwab/` names remain callable compatibility aliases with identical schemas and callbacks, for the rest of 1.x; they will be removed in 2.0. New integrations and approval rules should use `ms-wp-abilities/`; the server's generated catalog recommends those names without repeating aliases. Neither namespace identifies the acting user: operations still run as the authenticated WordPress account.
+32 abilities: 29 plugin abilities under `ms-wp-abilities/`, plus 3 WordPress core abilities (`get-site-info`, `get-user-info`, `get-environment-info`) explicitly opted into MCP visibility. Existing `miriamschwab/` names remain callable compatibility aliases with identical schemas and callbacks, for the rest of 1.x; they will be removed in 2.0. New integrations and approval rules should use `ms-wp-abilities/`; the server's generated catalog recommends those names without repeating aliases. Neither namespace identifies the acting user: operations still run as the authenticated WordPress account. The plugin also adds one MCP tool, `execute-ability-with-confirmation`, for the eight abilities that ask the user before they run (see Security).
 
 **Posts and pages**
 - `get-posts` / `get-pages` — retrieve with filtering by status, post type, category, tag, or search
@@ -32,7 +32,7 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 - `get-users` — list users with role filtering
 
 **Site**
-- `get-custom-css` / `update-custom-css`: read and replace the active theme's Additional CSS with `edit_css` permission. Read first, preserve existing rules, and confirm the change before updating. Pass the returned `stylesheet` and complete `css`; an empty string clears CSS, and a changed active theme is rejected.
+- `get-custom-css` / `update-custom-css`: read and replace the active theme's Additional CSS with `edit_css` permission. Read first and preserve existing rules; the update asks the user to confirm. Pass the returned `stylesheet` and complete `css`; an empty string clears CSS, and a changed active theme is rejected.
 - `get-site-settings` — site configuration
 - `get-menus` — navigation menus and their items
 
@@ -48,13 +48,15 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 
 **REST bridge**
 - `rest-get` — call any registered REST route (core or a third-party plugin's own namespace) with GET only
-- `rest-write` — call any registered REST route with POST/PUT/PATCH/DELETE. Hard-blocked in code regardless of confirmation: writes to `/wp/v2/users`, `DELETE` on `/wp/v2/plugins`, writes to `/wp/v2/settings`, and any `force=true` (permanent delete bypassing trash)
+- `rest-write` — call any registered REST route with POST/PUT/PATCH/DELETE. Asks the user to confirm. Hard-blocked in code regardless of confirmation: writes to `/wp/v2/users`, `DELETE` on `/wp/v2/plugins`, writes to `/wp/v2/settings`, and any `force=true` (permanent delete bypassing trash)
 
 ## Admin UI
 
 **Tools > WP Abilities** lists every ability registered on the site — from this plugin or any other — with filters for category, namespace, and free-text search, a per-ability MCP-public flag, and an expandable input schema. It also flags what's new or no longer registered since your last visit to the page, so you can spot abilities a plugin update added without hunting through changelogs.
 
 The same page has a **Default author** setting. Pick the account your AI tools connect as, and the person its content should be credited to. Posts, pages, custom post types and uploads that account creates are then authored by that person, unless the call names an author itself. Only new items are affected, and only if the chosen person is allowed to author that post type.
+
+On WordPress 7.1 and later, the page also shows **recent write activity**: the last 100 calls to abilities that change something, with who ran them, when, the identifying fields (such as a post ID), and for the eight abilities that need confirmation, whether the user confirmed or declined.
 
 ## Security
 
@@ -65,7 +67,8 @@ This plugin grants real, broad control over the WordPress site to whatever MCP c
 - **Every ability checks one WordPress capability**, and a second check re-applies it from a central table, so an ability whose own check is wrong still can't run. On WordPress 7.2+ that capability is also declared to WordPress as `required_capabilities`. Per-item checks, such as permission to edit a specific post, run inside each ability.
 - **Review the `rest-write` hard-block list** in the source (`mswpa_rest_write_blocked_reason()`) before relying on it as a safety net — it blocks a short list of especially destructive routes (user writes, force-deleting plugins, site settings writes, permanent deletes), not everything that could go wrong.
 - **Upload links are single-use and short-lived.** Only a hash of each token is stored, it expires after 10 minutes, it is deleted on first use, and the upload runs as the user who requested the link with the `upload_files` check applied again.
-- Post content updates use a two-step preview/confirm model (`preview-post-update` → `apply-post-update`); the REST bridge follows the same pattern for writes. Both rely on the calling agent stating the proposed change and waiting for the human's explicit approval — this is a conversational policy the agent is instructed to follow, not a mechanism enforced by the code itself.
+- **Eight hard-to-undo abilities ask the user first.** `apply-post-update`, `trash-post`, `update-custom-css`, `install-plugin`, `activate-plugin`, `update-plugin`, `update-theme` and `rest-write` run through `execute-ability-with-confirmation` (MCP Adapter 0.7+), which shows the user a form describing the exact change and runs only on their yes. `execute-ability` refuses them under either namespace. An approval is single-use, expires after 10 minutes, and is bound to the user, application password, ability and a hash of the parameters. A client without form support runs them as before, and the audit trail marks the run unconfirmed. On older adapters the agent is asked to confirm in conversation.
+- Post content updates are staged by `preview-post-update` and committed by `apply-post-update`.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a public issue.
 
@@ -85,7 +88,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 - WordPress 6.9+ (Abilities API)
 - PHP 7.4+
-- [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin
+- [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin (0.7+ for the confirmation form)
 
 ## License
 
