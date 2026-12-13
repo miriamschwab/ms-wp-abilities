@@ -311,6 +311,30 @@ class AbilityCatalogTest extends TestCase {
 	}
 
 	/**
+	 * This plugin's abilities come first, others keep their order after them.
+	 *
+	 * @return void
+	 */
+	public function testOwnAbilitiesAreListedFirst(): void {
+		$rows = array(
+			array( 'name' => 'activity-log/query-logs', 'label' => 'Query', 'description' => 'Query logs.' ),
+			array( 'name' => MSWPA_ABILITY_PREFIX . 'trash-post', 'label' => 'Trash', 'description' => 'Trash a post.' ),
+			array( 'name' => 'core/get-site-info', 'label' => 'Site', 'description' => 'Site info.' ),
+			array( 'name' => MSWPA_ABILITY_PREFIX . 'get-posts', 'label' => 'Posts', 'description' => 'Get posts.' ),
+		);
+
+		$this->assertSame(
+			array(
+				MSWPA_ABILITY_PREFIX . 'trash-post — Trash a post.',
+				MSWPA_ABILITY_PREFIX . 'get-posts — Get posts.',
+				'activity-log/query-logs — Query logs.',
+				'core/get-site-info — Site info.',
+			),
+			$this->listedLines( mswpa_build_ability_catalog( $rows ) )
+		);
+	}
+
+	/**
 	 * Long multi-sentence descriptions degrade to their first sentences, not to labels.
 	 *
 	 * @return void

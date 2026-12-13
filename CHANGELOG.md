@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.1 — 2026-12-13
+
+- Fixed: the catalog in the MCP server's instructions lists this plugin's abilities first, then the rest in their usual order. Claude Code keeps only about the first 3,700 characters of server instructions, and with 1.17.0's one-sentence rows the namespace-ordered list put every `ms-wp-abilities/` line after the cut on miriamschwab.me.
+
 ## 1.17.0 — 2026-12-13
 
 - Added: a confirmation step for the eight abilities that are hard to undo: apply-post-update, trash-post, update-custom-css, install-plugin, activate-plugin, update-plugin, update-theme and rest-write. With MCP Adapter 0.7 or later they run through a new direct tool, `execute-ability-with-confirmation`, which uses MCP elicitation (a form, over the 2026-07-28 multi-round tool call) to show the user the exact change and runs only after they allow it. Each message is built server-side from the real target: the post's title and status, the plugin's name and version, the REST route and body keys, with secret-looking values hidden. An approval is single-use (consumed atomically with `delete_option`), expires after 10 minutes, and is bound to the user, site, application password, ability and a SHA-256 of the canonical parameters. Permissions and input validation are checked again on every round. Abilities from other plugins can opt in with `meta.confirmation`.

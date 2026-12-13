@@ -4,7 +4,7 @@ Tags: ai, mcp, abilities, rest-api, agents
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.17.0
+Stable tag: 1.17.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,9 @@ Yes, six things. When a post update is staged via preview-post-update, the pendi
 Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; the aliases will be removed in 2.0, so new clients and approval rules should use `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
 
 == Changelog ==
+
+= 1.17.1 - 2026-12-13 =
+* Fixed: the list of abilities in the MCP server's instructions now starts with this plugin's own abilities. Some clients, including Claude Code, keep only the first few thousand characters of those instructions, and the list was sorted by plugin, so this plugin's abilities fell past the cut.
 
 = 1.17.0 - 2026-12-13 =
 * Added: a confirmation step for the eight abilities that are hard to undo: apply-post-update, trash-post, update-custom-css, install-plugin, activate-plugin, update-plugin, update-theme and rest-write. With MCP Adapter 0.7 or later, they run through a new tool, `execute-ability-with-confirmation`, which shows the user a form describing the exact change and runs only after they allow it. Until now this was a step the agent was asked to follow in conversation. An approval works once, expires after 10 minutes, and is tied to the same user, application password, ability and parameters, so it can't be reused for anything else.

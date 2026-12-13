@@ -186,7 +186,8 @@ function mswpa_catalog_line( string $name, string $detail ): string {
  * same reason: every ability is either fully described or uniformly terser, and
  * no ability silently disappears.
  *
- * @param array[] $rows  Ability rows, in the order they should be listed.
+ * @param array[] $rows  Ability rows. This plugin's are moved to the front;
+ *                       the rest keep the order given.
  * @param string  $extra Sentence appended to the preamble (the confirmation
  *                       gate's, when it is active), or ''.
  * @return string The catalog block, or '' when it cannot fit the budget.
@@ -212,6 +213,21 @@ function mswpa_build_ability_catalog( array $rows, string $extra = '' ): string 
 	if ( empty( $rows ) ) {
 		return '';
 	}
+
+	// This plugin's abilities first, then everything else in the order given.
+	// Some clients keep only the start of long server instructions (Claude Code
+	// kept about 3,700 characters in 2026-12), and the list otherwise runs in
+	// namespace order, which put these abilities after the cut.
+	$own   = array();
+	$other = array();
+	foreach ( $rows as $row ) {
+		if ( is_array( $row ) && isset( $row['name'] ) && is_string( $row['name'] ) && 0 === strpos( $row['name'], MSWPA_ABILITY_PREFIX ) ) {
+			$own[] = $row;
+		} else {
+			$other[] = $row;
+		}
+	}
+	$rows = array_merge( $own, $other );
 
 	$preamble = __(
 		'Call any ability below with execute-ability, passing its name as ability_name. Call get-ability-info first when you need the exact input schema. You do not need to call discover-abilities — the full list follows.',
