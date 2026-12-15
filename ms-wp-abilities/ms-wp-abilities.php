@@ -3,7 +3,7 @@
  * Plugin Name:       MS WordPress Abilities
  * Plugin URI:        https://miriamschwab.me/plugins/ms-wp-abilities
  * Description:       Registers WordPress core and custom abilities for MCP Adapter access, enabling AI agents to interact with this WordPress site.
- * Version:           1.17.1
+ * Version:           1.17.2
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MSWPA_VERSION', '1.17.1' );
+define( 'MSWPA_VERSION', '1.17.2' );
 define( 'MSWPA_PREVIEW_EXPIRY_SECS', 600 );
 define( 'MSWPA_ABILITIES_SNAPSHOT_OPTION', 'mswpa_abilities_snapshot' );
 define( 'MSWPA_AUDIT_LOG_OPTION', 'mswpa_write_log' );
@@ -634,7 +634,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/patch-post-content',
 		array(
 			'label'               => __( 'Patch Post Content', 'ms-wp-abilities' ),
-			'description'         => __( 'Surgical find-and-replace within post content. No preview/apply required. Use for targeted changes: fixing a typo, adding a link, updating a URL, inserting a sentence. Errors if find string not found. Returns replacement count.', 'ms-wp-abilities' ),
+			'description'         => __( 'Surgical find-and-replace within post content. No preview/apply required. Use for targeted changes: fixing a typo, adding a link, updating a URL, inserting a sentence. Errors if find string not found. Returns replacement count. Copy the find string from the post\'s raw block markup: read it with core/content-query (fields: ["content.raw"]) where the site has it, or rest-get on /wp/v2/posts/{id}?context=edit (/wp/v2/pages/{id} for a page).', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'       => 'object',
@@ -716,7 +716,7 @@ function mswpa_register_abilities() {
 		'ms-wp-abilities/preview-post-update',
 		array(
 			'label'               => __( 'Preview Post Update', 'ms-wp-abilities' ),
-			'description'         => __( 'Stage a proposed post update server-side and return before/after diff. No changes are made. CORRECT USAGE: (1) Present proposed changes to the user as plain text and ask "Here\'s what I propose... should I go ahead?" (2) Wait for explicit user confirmation. (3) Only then call preview-post-update. (4) Immediately call apply-post-update, as its description says.', 'ms-wp-abilities' ),
+			'description'         => __( 'Stage a proposed post update server-side and return before/after diff. No changes are made. CORRECT USAGE: (1) Present proposed changes to the user as plain text and ask "Here\'s what I propose... should I go ahead?" (2) Wait for explicit user confirmation. (3) Only then call preview-post-update. (4) Immediately call apply-post-update, as its description says. To base a rewrite on the current content, read its raw block markup first: core/content-query (fields: ["content.raw"]) where the site has it, or rest-get on /wp/v2/posts/{id}?context=edit (/wp/v2/pages/{id} for a page).', 'ms-wp-abilities' ),
 			'category'            => 'miriamschwab',
 			'input_schema'        => array(
 				'type'       => 'object',

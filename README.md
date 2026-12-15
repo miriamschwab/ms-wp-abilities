@@ -4,7 +4,7 @@ Registers a comprehensive set of WordPress abilities — using the [WordPress Ab
 
 ## Why
 
-WordPress's Abilities API gives plugins a standard way to register discrete, permission-checked capabilities. MCP Adapter turns those into MCP tools any compatible AI client can call. But core and the official [AI plugin](https://github.com/WordPress/ai) only ship a handful of abilities out of the box — this plugin fills in the rest: posts and pages, taxonomy, media, users, site settings, plugin/theme management, and a generic REST API bridge for anything not covered by a dedicated ability.
+WordPress's Abilities API gives plugins a standard way to register discrete, permission-checked capabilities. MCP Adapter turns those into MCP tools any compatible AI client can call. But core ships only a few abilities out of the box (WordPress 7.2 added read-only queries for posts, users and settings), and the official [AI plugin](https://github.com/WordPress/ai)'s features need an AI connector. This plugin fills in the rest: posts and pages, taxonomy, media, users, site settings, plugin/theme management, and a generic REST API bridge for anything not covered by a dedicated ability.
 
 ## Abilities included
 
@@ -16,7 +16,7 @@ WordPress's Abilities API gives plugins a standard way to register discrete, per
 - `get-post-types` — list registered public post types
 - `create-post` — create from markdown (converted to Gutenberg blocks server-side) or raw HTML, with optional meta (e.g. Yoast fields) and an optional author (defaults to the connected user)
 - `preview-post-update` / `apply-post-update` — two-step staged update (title, content, excerpt, status, categories, tags, meta)
-- `patch-post-content` — surgical find-and-replace on post content, no staging required
+- `patch-post-content` — surgical find-and-replace on post content, no staging required. Its description tells the agent to copy the exact text from the post's raw content first, through WordPress 7.2's `core/content-query` or `rest-get`
 - `trash-post` — move a post to trash
 
 **Taxonomy**

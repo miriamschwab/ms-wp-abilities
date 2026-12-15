@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.2 — 2026-12-15
+
+- Changed: the descriptions of patch-post-content and preview-post-update say how to read a post's raw block markup before editing it: `core/content-query` with `fields: ["content.raw"]` on WordPress 7.2 and later, or `rest-get` on the post's REST route with `context=edit` on any version.
+
 ## 1.17.1 — 2026-12-13
 
 - Fixed: the catalog in the MCP server's instructions lists this plugin's abilities first, then the rest in their usual order. Claude Code keeps only about the first 3,700 characters of server instructions, and with 1.17.0's one-sentence rows the namespace-ordered list put every `ms-wp-abilities/` line after the cut on miriamschwab.me.

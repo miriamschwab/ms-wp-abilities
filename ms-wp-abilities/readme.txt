@@ -4,7 +4,7 @@ Tags: ai, mcp, abilities, rest-api, agents
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.17.1
+Stable tag: 1.17.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,7 +25,7 @@ Posts and pages:
 * `get-post-types` — list registered public post types
 * `create-post` — create from markdown (converted to Gutenberg blocks server-side) or raw HTML, with optional meta (e.g. Yoast fields) and an optional author (defaults to the connected user)
 * `preview-post-update` / `apply-post-update` — two-step staged update (title, content, excerpt, status, categories, tags, meta)
-* `patch-post-content` — surgical find-and-replace on post content, no staging required
+* `patch-post-content` — surgical find-and-replace on post content, no staging required. Its description tells the agent to copy the exact text from the post's raw content first, through WordPress 7.2's `core/content-query` or `rest-get`
 * `trash-post` — move a post to trash
 
 Taxonomy:
@@ -111,6 +111,9 @@ Yes, six things. When a post update is staged via preview-post-update, the pendi
 Use `ms-wp-abilities/...`, for example `ms-wp-abilities/create-post`. Existing `miriamschwab/...` names remain callable compatibility aliases with the same schemas, callbacks, permission checks, write restrictions, and audit logging. Alias descriptions point to the canonical names, which the generated MCP catalog lists once. Existing clients keep working; the aliases will be removed in 2.0, so new clients and approval rules should use `ms-wp-abilities/`. The namespace identifies the plugin, not the user performing the operation. The existing category ID is unchanged.
 
 == Changelog ==
+
+= 1.17.2 - 2026-12-15 =
+* Changed: the descriptions of patch-post-content and preview-post-update say how to read a post's raw block markup before editing it: `core/content-query` with `fields: ["content.raw"]` on WordPress 7.2 and later, or `rest-get` on the post's REST route with `context=edit` on any version.
 
 = 1.17.1 - 2026-12-13 =
 * Fixed: the list of abilities in the MCP server's instructions now starts with this plugin's own abilities. Some clients, including Claude Code, keep only the first few thousand characters of those instructions, and the list was sorted by plugin, so this plugin's abilities fell past the cut.
